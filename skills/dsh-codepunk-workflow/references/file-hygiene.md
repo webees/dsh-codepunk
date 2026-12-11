@@ -104,7 +104,7 @@
 
 ## 七、宿主层强制（可选启用，宿主 cwd/tmp 粒度）
 
-> **定位：辅助层，不是主力。** 宿主（DSH Desktop）确有机械写盘强制，但粒度只能到「会话 cwd + 系统临时区」，且**本机当前未生效**（运行时策略为完全访问）。证据全部来自本机源码只读调研：`~/.dsh-codepunk/projects/dsh-codepunk/runs/run-audit-50/knowledge/write-scope-mechanisms.md`（轮次 601，194 行，含逐条证据行号）。
+> **定位：辅助层，不是主力。** 宿主（DSH NEXT）确有机械写盘强制，但粒度只能到「会话 cwd + 系统临时区」，且**本机当前未生效**（运行时策略为完全访问）。证据全部来自本机源码只读调研：`~/.dsh-codepunk/projects/dsh-codepunk/runs/run-audit-50/knowledge/write-scope-mechanisms.md`（轮次 601，194 行，含逐条证据行号）。
 > 下文路径简写同调研文件：`APP` = `<DSH 安装根>`（macOS 桌面版即应用程序包内的 `Contents/Resources/app`）；`PKG` = `<DSH 安装根>/node_modules/@deepseek-ai`；`PROF` = `~/.dsh/profiles/desktop`（用户 DSH 配置根）；`PRESET` = `~/.dsh/.agent-presets/dsh-codepunk`（本预设仓库）。
 
 ### 7.1 词汇与可写白名单（宿主事实）
@@ -118,20 +118,20 @@
 
 > **行号引用规则（MUST）**：本节所有 `<文件>:<行号>` 均为**定位辅助**，其有效性绑定当时的 DSH 与用户平面版本。
 > 引用 MUST 给出**可检索锚点**：显式 `grep -n '<符号>' <该文件>` 检索式，或反引号内的符号名/字面串；核验与引用一律以检索为准，行号仅作快速跳转。
-> **用户平面（`PROF/`）引用 MUST NOT 写行号**：该文件由 DSH Desktop 自行重写（模型目录等），行号必漂移——用户平面一律以符号锚点定位。
+> **用户平面（`PROF/`）引用 MUST NOT 写行号**：该文件由 DSH 自行重写（模型目录等），行号必漂移——用户平面一律以符号锚点定位。
 > **机械核验范围（`doc-consistency.sh` 第 27 类，实测口径）**：① `PROF/` 引用带行号 ⇒ 直接判失败（行号必失准）；② 其余 `PKG/`、`PROF/` 引用仅判**同行单处引用**——目标文件存在时，有检索式者「首命中行须落在引用区间内」，无检索式者「反引号内符号名须在区间内出现一次」；同行多处引用（锚点与引用无法机械对应）、缺 `DSH_APP_ROOT`/`DSH_ASAR`、目标文件不存在（如 CI 无私用用户平面）三类记「无法核验」**不判失败**。
 > 依据：巡检累计实测 5 处漂移（`SANDBOX_MODES` 由 `:35-39` → `:26-30`；用户平面 `permission` 区块由 `:168-181` → `:216-229` → `:217-230` → **`:205-218`**；`defaultPreset` 由 `:181` → `:229` → `:230` → **`:218`**）——产品升级或应用重写用户平面后行号必然失准，而**声称内容本身仍成立**，故漂移不会被内容类检查捕获；末两处正是「引用给了检索式、行号却未随检索结果更新」的形态，第 27 类即针对该形态，并据第四次漂移（应用重写、非人工编辑）把 `PROF/` 引用改为**禁写行号**。
 
 | 层级 | 落点（文件:行号） | 效果与范围 |
 |---|---|---|
 | 部署平面 | `PKG/dsh-base/cordis.patch.yml:243-247` | `mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'`；`workspaceRoot: !!js process.cwd()`；环境变量同时决定沙箱模式与审批策略；影响所有新会话 |
-| 用户平面 | `PROF/cordis.patch.yml`（`- id: permission` 段） | id 定向覆盖层（语法自述见文件头 `:1-4`：top-level YAML array of loader patch entries，允许 `!!js`）；声明 `permission` 预设表与 `defaultPreset`；对**新会话**机械生效。**核验方式**：`grep -n 'id: permission' <该文件>`。**该文件不写行号**：DSH Desktop 会自行重写用户平面（实测同一轮内该区块由 `:217-230` 漂到 `:205-218`，文件 mtime 与漂移同刻）⇒ 行号必失准，第 27 类对 `PROF/` 带行号的引用直接判失败 |
+| 用户平面 | `PROF/cordis.patch.yml`（`- id: permission` 段） | id 定向覆盖层（语法自述见文件头 `:1-4`：top-level YAML array of loader patch entries，允许 `!!js`）；声明 `permission` 预设表与 `defaultPreset`；对**新会话**机械生效。**核验方式**：`grep -n 'id: permission' <该文件>`。**该文件不写行号**：DSH 会自行重写用户平面（实测同一轮内该区块由 `:217-230` 漂到 `:205-218`，文件 mtime 与漂移同刻）⇒ 行号必失准，第 27 类对 `PROF/` 带行号的引用直接判失败 |
 | 会话级 | `PKG/dsh-sandbox-policy/lib/index.js:40` 的 `setSandboxMode()` | `function setSandboxMode(session, mode) { session.append("sandbox/mode", { mode }); }`；用户入口为 `/permission` 命令或 UI 控件（`PKG/dsh-permission-presets/README.zh.md:50`）；只影响当前会话，重启后按事件回放保留 |
 | 解析优先级 | `PKG/dsh-sandbox-policy/lib/index.js:141-146` 的 `resolve()` | `request.mode ?? overrideOf(session) ?? defaultMode`；工作根恒取会话不可变 cwd（`session?.header.cwd`）；预设平面不宜作强制点（`PRESET/agent.cordis.yml:6` 自述沙箱归宿主平面） |
 
 **本机现状（MUST 知悉）**：用户平面 `PROF/cordis.patch.yml` 的 `defaultPreset: danger-full-access`（核验式：`grep -n 'defaultPreset' <该文件>`，不写行号）⇒ **本会话无任何宿主写盘限制**，与运行时上下文自述一致（「Current DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.」）。故 §6.1 白名单与 §6.4 机械门当前**是唯一在岗的写盘约束**。
 
-### 7.3 可直接照抄的启用片段（**须重启 DSH Desktop 生效**）
+### 7.3 可直接照抄的启用片段（**须重启 DSH NEXT 生效**）
 
 方案甲（推荐：用户平面一处改动，对新会话机械生效）。把 `PROF/cordis.patch.yml` 的 `permission` 项（`grep -n 'id: permission' <该文件>` 定位）改为：
 
@@ -153,10 +153,10 @@
 
 方案乙（可选加固：部署平面）。在部署环境设 `DSH_PERMISSION_MODE=workspace-write`，使 bundle 层默认值也不再是宽值（依据 `PKG/dsh-base/cordis.patch.yml:246-247`）。
 
-方案丙（可选，彻底禁用写盘工具：宿主侧工具闸门；**轮次 628 起本预设已声明**，见 §八）。在 profile 追加 `hooks-claude-code` 行并配 `hooks.json` 中对 `Write`/`Edit`/`Bash` 的 `PreToolUse` command 钩子，退出码 2 即阻断该次调用（挂载点 `PKG/dsh-hooks-claude-code/lib/index.js:248-257`，拒绝文案 `Error: blocked by PreToolUse hook`，能力自述 `PKG/dsh-hooks-claude-code/README.zh.md:60,157`）。限制：随附所有 bundle 组合均未挂载钩子桥（全树 grep 无命中），且只运行 command 钩子（`http`/`mcp_tool`/`prompt`/`agent` handler 被跳过并告警，`PKG/dsh-hook-protocol/README.zh.md`）。片段全文见调研文件 §三 方案乙。
+方案丙（可选，彻底禁用写盘工具：宿主侧工具闸门；**轮次 628 起本预设已声明**，见 §八）。在 profile 追加 `hooks-claude-code` 行并配 `hooks.json` 中对 `Write`/`Edit`/`Bash` 的 `PreToolUse` command 钩子，退出码 2 即阻断该次调用（挂载点 `PKG/dsh-hooks-claude-code/lib/index.js:248-257`（该包不在产品包体内，`PKG` 路径仅在其由部署方安装后成立）（该包不在产品包体内，`PKG` 路径仅在其由部署方安装后成立），拒绝文案 `Error: blocked by PreToolUse hook`，能力自述 `PKG/dsh-hooks-claude-code/README.zh.md:60,157`）。限制：随附所有 bundle 组合均未挂载钩子桥（全树 grep 无命中），且只运行 command 钩子（`http`/`mcp_tool`/`prompt`/`agent` handler 被跳过并告警，`PKG/dsh-hook-protocol/README.zh.md`）。片段全文见调研文件 §三 方案乙。
 > **现状（轮次 628）**：本预设已按此方案落地**自有**钩子（预设平面，非用户平面）：`agent.cordis.yml` 的 `- id: hooks-write-scope` + `plans/hooks/hooks.json` + `plans/hook-write-scope.py`，机制、模式、覆盖与缺口见 §八。上段「随附 bundle 未挂载」仍属实——挂载的是**本预设自己声明**的条目。
 
-**生效方式统一为「改配置 → 重启 DSH Desktop → 新会话按新值解析」**：三层都是加载期配置；会话内模式以 `sandbox/mode` 事件记录，重启后回放保留，故旧会话的既有模式不会因重启而自动收敛。
+**生效方式统一为「改配置 → 重启 DSH NEXT → 新会话按新值解析」**：三层都是加载期配置；会话内模式以 `sandbox/mode` 事件记录，重启后回放保留，故旧会话的既有模式不会因重启而自动收敛。
 
 ### 7.4 规则（MUST）
 
@@ -189,12 +189,12 @@
 
 | 项 | 内容 |
 |---|---|
-| 钩子桥 | `@deepseek-ai/dsh-hooks-claude-code`（Claude Code 兼容命令钩子；产品挂载点 `tools/pre-execute`） |
+| 钩子桥 | `@deepseek-ai/dsh-hooks-claude-code`（Claude Code 兼容命令钩子；挂载点 `tools/pre-execute`；**该包不在产品包体内**，须由使用者/部署方自行安装） |
 | 预设条目 | `agent.cordis.yml` 的 `- id: hooks-write-scope`（config：`configPath` 指向 `plans/hooks/hooks.json`、`pluginRoot` 指向预设根、`defaultTimeoutMs: 10000`） |
 | 钩子配置 | `plans/hooks/hooks.json`：`PreToolUse` + `matcher: "write\|edit\|bash\|pwsh"` + `type: command` + `python3 "${CLAUDE_PLUGIN_ROOT}/plans/hook-write-scope.py"` + `timeout: 10` |
 | 执行体 | `plans/hook-write-scope.py`（Python 3 标准库；用法 `python3 plans/hook-write-scope.py -h`） |
 | 阻断语义 | 钩子**退出码 2 ⇒ 阻断该次工具调用**，stderr 一行理由回给模型（含模式名、命中的规则名、绝对路径）；退出码 0 ⇒ 放行；其余码＝非阻断错误 |
-| 生效方式 | 改 `agent.cordis.yml` 或 `hooks.json` 后**重启 DSH Desktop**（声明与钩子配置均在进程启动时读取）；**新会话**才按新值解析 |
+| 生效方式 | 改 `agent.cordis.yml` 或 `hooks.json` 后**重启 DSH NEXT**（声明与钩子配置均在进程启动时读取）；**新会话**才按新值解析 |
 | 依据（产品源码） | 阻断映射 `PKG/dsh-hook-protocol/lib/index.js` 的 `parseHookOutput`（`exitCode === 2 ⇒ decision = "block"`，`stderr` 作 `reason`）；桥侧 `PKG/dsh-hooks-claude-code/lib/index.js` 的 `tools/pre-execute` 处理器（`decision === "deny" ⇒ {kind:'deny', reason}`）、`Config` schema（`configPath` 必填）、`${CLAUDE_PLUGIN_ROOT}` 替换与 PreToolUse 载荷构造 |
 
 ### 8.2 两种模式

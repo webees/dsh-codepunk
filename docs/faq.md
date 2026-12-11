@@ -16,12 +16,12 @@
 
 两类原因，都要按序排查：
 
-1. **两处表示**：进程实读的是 profile patch 内的**内联副本**，不是源文件。改 `agent.cordis.yml` 或 `role-presets.cordis.yml` 后必须 `node plans/preset-declare.mjs apply` 重写副本，再用 `check` 确认零漂移。
-2. **生效时机**：插件配置在**进程启动时**读取，改配置后须**重启 DSH Desktop**；新开对话不重读。
+1. **两处表示**：进程实读的是**装载后的声明**（主路径为 bundle 的 `cordis.patch.yml` 的 `- insert:` 行；回退路径为 profile patch 内的**内联副本**），不是源文件。改 `agent.cordis.yml` 或 `role-presets.cordis.yml` 后必须重装 bundle，或 `node plans/preset-declare.mjs apply` 重写副本，再用 `check` 确认零漂移。
+2. **生效时机**：插件配置在**进程启动时**读取，改配置后须**重启 DSH NEXT**；新开对话不重读。
 
 ### 4. 为什么同一份组合要存在两处？
 
-自 DSH 0.1.7 起 `dsh-agent-preset-registry` 不再扫描 `~/.dsh/.agent-presets/<id>/`：注册表既**不扫描目录**也**不接受 preset 路径**。自定义预设必须以 `@deepseek-ai/dsh-agent-preset` 声明行注入 profile，否则引用该预设的会话恢复时报 `Unknown agent preset`。于是「源 + 副本」成为必然，`preset-declare.mjs` 负责二者不漂移（必要适配是 `customSkillDirs`、hooks 的 `configPath` 与 `pluginRoot` 的 `baseUrl` 基准变化，生成与比对时自动处理）。
+现行注册模型下 `dsh-agent-preset-registry` 不再扫描 `~/.dsh/.agent-presets/<id>/`（该旧目录已不被产品读取）：注册表既**不扫描目录**也**不接受 preset 路径**。自定义预设必须以 `@deepseek-ai/dsh-agent-preset` 声明装载——主路径是 bundle（`package.json` 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，内容为 `- insert:` 行），bundle 不可用时回退 profile patch 内联副本（该层在 bundle 层之后应用）；否则引用该预设的会话恢复时报 `Unknown agent preset`。于是「源 + 副本」成为必然，`preset-declare.mjs` 负责二者不漂移（必要适配是 `customSkillDirs`、hooks 的 `configPath` 与 `pluginRoot` 的 `baseUrl` 基准变化，生成与比对时自动处理）。
 
 ## 门禁与退出码
 
@@ -86,8 +86,8 @@ R13 / R14：**内容归什么域就写什么域**。关于预设自身的调研�
 
 按序执行（每项都有对应命令，可复跑）：
 
-1. **各取两套版本号**（勿互相推断）：应用版本 `plutil -extract CFBundleShortVersionString raw "<DSH 应用包>/Contents/Info.plist"`；CLI / 包版本 `dsh --version`。
-2. **设环境变量**：`DSH_APP_ROOT`（解包 app 目录）/ `DSH_ASAR`（旧 asar 布局）/ `DSH_PROFILE_PATCH`（profile patch 路径）。本仓所有依赖安装位置的检查都取环境变量，两种布局都支持。
+1. **各取两套版本号**（勿互相推断）：应用版本 `plutil -extract CFBundleShortVersionString raw "<DSH 应用包>/Contents/Info.plist"`；CLI / 包版本 `dsh --version`；两者也可一次读 `$DSH_APP_ROOT/desktop-runtime.json` 的 `release.version` / `release.dshVersion`。
+2. **设环境变量**：`DSH_APP_ROOT`（解包 app 目录，检索与依赖发现都在此）/ `DSH_ASAR`（同目录 `app.asar`，仅作真源说明）/ `DSH_PROFILE_PATCH`（profile patch 路径）。本仓所有依赖安装位置的检查都取环境变量，两种布局都支持。
 3. **跑兼容核验**：`python3 plans/preset-compat.py`（十项：插件包 / 配置键 / 隔离 / spawn 可达 / fork / persona / 联网 / 递归 / 退役字段 / CLI 组合）。
 4. **验声明漂移**：`node plans/preset-declare.mjs check`。
 5. **跑全量电池**：`bash plans/verify-battery.sh`（含 DSH 兼容性项）。

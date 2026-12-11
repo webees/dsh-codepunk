@@ -1,7 +1,7 @@
 # 角色分模型路由选型表（references/model-routing.md）
 
 > dsh-deepseek（官方 `dsh-llm-deepseek` 适配器）能力落地方案。
-> **现行事实（DSH Desktop 2.0.18 / 内核 0.2.1-rc.2，2026-10-23 复核）**：子代理**默认继承父会话的实时路由**——
+> **现行事实（DSH NEXT 2.0.24-next / 内核 `@deepseek-ai/dsh` 0.2.2-rc.5，2026-12-12 复核）**：子代理**默认继承父会话的实时路由**——
 > `resolveChildAgentOptions(parent, requested)` 以 `parentAgentOptionsForDelegation(parent)`
 > 为基底（读父请求头 `config` 的 provider/model/reasoningEffort/maxTokens），再用 `requested` 覆盖。
 > 故**不强制**声明 `agentOptions`：留空即随父路由；仅在需**偏离**父路由（如给某岗降档/换型号）时才显式声明，
@@ -13,7 +13,7 @@
 > 换的是 provider 与型号名。沿革与判据见本文 §五。
 > **接入方式已源码实证**：`dsh-tool-subagent` Config schema 支持 `agentOptions: { provider, model, maxTokens }`（每岗可配）。
 > ⚠ **D090 的前提已反转**：其「删 agentOptions 后子代理不继承父模型」是 2026-09-05/06 在**旧构建**上的实测；
-> 现行 0.2.1-rc.2 源码为「父路由为基底、requested 覆盖」，故该前提不再成立（见 §五）。
+> 现行 0.2.2-rc.5 源码为「父路由为基底、requested 覆盖」，故该前提不再成立（见 §五）。
 > 溯源：`benchmarks/dsh-deepseek-analysis.md`（10 一手来源）+ 本地源码核对（2026-08-26）+ 一次实跑故障取证（2026-09-05）。
 
 ## 一、岗位 × 模型路由表
@@ -29,7 +29,7 @@
 | **vision 岗（若引入）** | 主 provider 的视觉档模型 | 默认 | 需图像输入时单独接线（尚未启用） |
 
 > 实施姿态（现行）：**12 个本地 spawn 角色固定可续行 + 路由默认继承父会话**
-> （2.0.18 / 0.2.1-rc.2 实测；本仓不再硬编码 provider/model，公开预设不宜内置私有取值）。
+> （2.0.24-next / 0.2.2-rc.5 实测；本仓不再硬编码 provider/model，公开预设不宜内置私有取值）。
 > 历史姿态 D090「13 岗位全部显式 agentOptions」的前提已反转，仅作沿革保留。
 > 例外：`subagent_codex` / `subagent_claude_code` 是外部后端（`provider: codex` / `claude-code`，`maxDepth: provider-managed`），
 > 不套本表，也不得被改成主 provider 路由。

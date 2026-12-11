@@ -518,8 +518,25 @@ def main():
     if not files:
         finding(30, "内容卫生无法核验：git 枚举失败或为空（无法核验 ≠ 通过）")
         return 2
+    # F485：**生成物**不参与重复度判据——bundle patch（`package.json` 的 `dsh.bundle.patch` 所指文件）
+    #   由 `plans/preset-declare.mjs emit --target bundle` 生成，12 个角色块天然同形，重复块/重复行必然
+    #   越阈（实测 9375 B / 28555 B）。它不是人写内容，权威在生成器 + 逐字节对等门（`make bundle`、
+    #   preset-compat 检查 12）⇒ 只按**声明清单**排除，不接受任意路径自称生成物。
+    gen = set()
+    try:
+        import json as _json
+        _pkg = _json.load(open("package.json", encoding="utf-8"))
+        _patch = (_pkg.get("dsh") or {}).get("bundle", {}).get("patch")
+        if isinstance(_patch, str):
+            gen.add(_patch.lstrip("./"))
+        elif isinstance(_patch, list):
+            gen.update(str(x).lstrip("./") for x in _patch)
+    except Exception:
+        gen = set()
     contents = {}
     for f in files:
+        if f in gen:
+            continue
         if os.path.isfile(f):
             t = read_text(f)
             if t is not None:

@@ -16,6 +16,8 @@
 !agent.cordis.yml
 !role-presets.cordis.yml
 !preset.yml
+!package.json
+!cordis.patch.yml
 !plans/
 !plans/**
 !skills/

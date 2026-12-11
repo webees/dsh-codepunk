@@ -84,6 +84,15 @@ jobs:
           echo "dsh-codepunk-init rc=$rc（期望 0）"
           [ "$rc" = 0 ] || { echo "::error::dsh-codepunk-init rc=$rc（期望 0）——无总库时 F2/B14 不可核验"; exit 1; }
 
+      - name: bundle 生成物与声明源对等
+        run: |
+          set +e
+          make bundle
+          rc=$?
+          set -e
+          echo "make bundle rc=$rc（期望 0：cordis.patch.yml 须与 agent.cordis.yml + role-presets.cordis.yml 逐字节对等）"
+          [ "$rc" = 0 ] || { echo "::error::make bundle 报漂移——先跑 make bundle-write 并提交生成物"; exit 1; }
+
       - name: 门禁 preset-audit.sh
         run: |
           set +e

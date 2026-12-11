@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """preset-compat —— 核对组合与当前 DSH 安装的兼容性（可复跑，随 DSH 升级执行）。
 
-十项检查（全部基于实测事实，不做版本号猜测）：
+十三项检查（全部基于实测事实，不做版本号猜测）：
   1. 引用的插件包存在        —— 组合里每个 `@deepseek-ai/<pkg>` 是否在 DSH 安装或 profile 内
   2. 配置键被插件接受        —— 键要么在插件 `Config` schema 内声明，要么被插件源码消费
   3. 组/隔离形态合法        —— 顶层条目均为列表行，`group: true` 的服务行落在 `isolate` 域内
@@ -11,15 +11,33 @@
   7. 联网边界               —— 仅 research 角色可挂载 `tool-web`
   8. 不递归派遣             —— 角色 preset 不得挂载 `tool-subagent`
   9. 退役字段清理           —— `tool-subagent` 不得再出现 persona/toolFilter/backgroundMode 等旧键
-  10. 声明块可被产品 CLI 组合 —— 用 2.0.18 的 `--dump-config` / `--dump-config-schema` 把
+  10. 声明块可被产品 CLI 组合 —— 用宿主自带 CLI 的 `--dump-config` / `--dump-config-schema`
+                                  （版本以 `<APP>/desktop-runtime.json` 为准）把
                                   `plans/preset-declare.mjs emit` 的声明块叠加到产品自带 profile 上：
                                   组合须 rc=0 且产物含本预设条目，且不得引入新的诊断类别。
                                   边界（实测）：组合成功证明「YAML 可解析 + patch/insert 可组合 +
                                   条目被 loader 接受」，**不证明插件可解析或可挂载**（把插件名改成
                                   不存在的包，`--dump-config` 仍 rc=0）；坏 YAML 则 rc=1。
 
+  11. 插件名与子路径导出可解析 —— 条目 `name` 的包目录必须存在；带子路径时，该包 `package.json`
+                                  的 `exports` 必须覆盖 `./<subpath>` 键（或以 `require.resolve` 于
+                                  包所在根解析成功，或以文件布局命中）。用于拦截「包在、子路径已删」
+                                  这类只改一截的引用（如某包退役的 `/<tool>` 子路径）。
+  12. bundle 形制与生成物对等 —— 预设根 `package.json` 的 `dsh.bundle.patch` 必须存在且指向真文件；
+                                  `dsh.engines.dsh` 若在则为字符串、`dsh.compatibility.dshReleases`
+                                  若在则为对象；其指向文件须与 `node plans/preset-declare.mjs emit`
+                                  的 stdout **逐字节**相等。无 `package.json` 属过渡期旧形态：不判失败，
+                                  但显式告知「无法核验 ≠ 通过」。
+  13. 版本基线一致 —— 宿主 dsh 版本取自 `<APP>/desktop-runtime.json`（缺则回退 `<APP>/package.json`
+                                  的 `version`，两处都读不到即 return 2）；被解析到的
+                                  `@deepseek-ai/dsh-*` 必须与之同版、bundle `dependencies` 里的
+                                  `@deepseek-ai/*` 钉版必须**精确等于**该版本、
+                                  `dsh.compatibility.dshReleases` 若声明版本键则必须包含该版本；
+                                  仓内基线 `plans/host-baseline.json` 的 `app`/`dsh` 必须**等于**宿主实测值
+                                  （文档侧唯一真值，doc-consistency 第 31 类据此判 README/docs）。
+
 DSH 安装位置由环境变量给出（不硬编码平台路径）：
-  DSH_APP_ROOT   解包后的 app 目录（0.1.7 起的布局；插件在 `<root>/node_modules/@deepseek-ai/`）
+  DSH_APP_ROOT   解包后的 app 目录（2.0.12 起的布局；插件在 `<root>/node_modules/@deepseek-ai/`）
   DSH_ASAR       旧布局的 app.asar 路径（以其同级 `app/` 目录为插件根）
   取不到时任一项降级为「跳过」，并以非零退出码提示未完成核验。
 
@@ -91,6 +109,113 @@ def find_package(app: Path, pkg: str) -> Path | None:
     return None
 
 
+def read_json_object(path: Path) -> dict | None:
+    """读取 JSON 对象；不可读、非 UTF-8 可解码或顶层非对象时返回 None。
+
+    调用方一律按「无法核验」处置（打印 `ℹ` 或计入 fail），不得默默当成通过。
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def split_entry_name(name: str) -> tuple[str, str]:
+    """`@deepseek-ai/<pkg>[/<subpath>]` ⇒ (pkg, subpath)；无子路径时 subpath 为空串。"""
+    parts = name.split("/")
+    pkg = parts[1] if len(parts) > 1 else ""
+    return pkg, "/".join(parts[2:])
+
+
+def _exports_cover(exports, key: str) -> bool:
+    """包 `exports`（对象形态）是否覆盖某个子路径键。
+
+    Node 的解析规则是「精确键优先，其次 `*` 通配（最长前缀决胜）」；此处按前缀/后缀双向匹配近似，
+    无 `*` 的键必须精确相等。`exports` 不是对象（字符串/数组/缺失）一律视为未覆盖。
+    """
+    if not isinstance(exports, dict):
+        return False
+    if key in exports:
+        return True
+    for pat in exports:
+        if not isinstance(pat, str) or "*" not in pat:
+            continue
+        head, _, tail = pat.partition("*")
+        if key.startswith(head) and key.endswith(tail) and len(key) >= len(head) + len(tail):
+            return True
+    return False
+
+
+def _subpath_by_file(pkg_dir: Path, sub: str) -> bool:
+    """无 `exports` 字段时的 CommonJS 旧规则：按文件布局找 `<pkg>/<sub>`（含 `.js`/`index.js`）。"""
+    bases = [pkg_dir / sub, pkg_dir / "lib" / sub]
+    for base in bases:
+        for cand in (base, base.with_suffix(".js"), base.with_suffix(".cjs"), base / "index.js", base / "index.cjs"):
+            if cand.is_file():
+                return True
+    return False
+
+
+def _node_resolves(pkg_root: Path, name: str) -> bool:
+    """用宿主 node 的 `require.resolve` 裁决子路径（node 缺失或超时即视为「未解析」）。"""
+    node = shutil.which("node")
+    if node is None:
+        return False
+    try:
+        p = subprocess.run(
+            [node, "-e", "require.resolve(process.argv[1])", name],
+            cwd=str(pkg_root), capture_output=True, timeout=20,
+        )
+    except Exception:
+        return False
+    return p.returncode == 0
+
+
+def name_resolvable(app: Path, name: str) -> tuple[bool, str]:
+    """条目的 `name` 是否可解析：包目录存在；带子路径时 `exports` 覆盖该键，或可被 node 解析，
+    或按文件布局命中。返回 (是否可解析, 失败原因)。"""
+    pkg, sub = split_entry_name(name)
+    pkg_dir = find_package(app, pkg)
+    if pkg_dir is None:
+        return False, "包目录不存在"
+    if not sub:
+        return True, ""
+    meta = read_json_object(pkg_dir / "package.json") or {}
+    if _exports_cover(meta.get("exports"), "./" + sub):
+        return True, ""
+    if "exports" not in meta and _subpath_by_file(pkg_dir, sub):
+        return True, ""
+    # pkg_dir = <root>/node_modules/@scope/<pkg> ⇒ 上三级即包所在根（node 的解析起点）
+    if _node_resolves(pkg_dir.parent.parent.parent, name):
+        return True, ""
+    return False, "子路径导出不存在"
+
+
+def host_versions(app: Path) -> tuple[str, str]:
+    """宿主版本基线：(dsh 版本, 产品版本)。
+
+    优先 `<APP>/desktop-runtime.json` 的 `release.dshVersion` / `release.version`（实测键名），
+    其次同名文件落在 app 上一级的情形；再退 `<APP>/package.json` 的 `version`。取不到的项为空串，
+    由调用方按「无法核验 ≠ 通过」处置。
+    """
+    for cand in (app / "desktop-runtime.json", app.parent / "desktop-runtime.json"):
+        if not cand.is_file():
+            continue
+        data = read_json_object(cand)
+        if not data:
+            continue
+        rel = data.get("release")
+        rel = rel if isinstance(rel, dict) else {}
+        dsh = rel.get("dshVersion") or data.get("dshVersion")
+        prod = rel.get("version") or data.get("version")
+        if isinstance(dsh, str) and dsh.strip():
+            return dsh.strip(), (prod.strip() if isinstance(prod, str) else "")
+    prod = (read_json_object(app / "package.json") or {}).get("version")
+    prod = prod.strip() if isinstance(prod, str) else ""
+    return prod, prod
+
+
 def _has_product_marker(root: Path) -> bool:
     """F267：安装**真实性**判据。
 
@@ -98,9 +223,16 @@ def _has_product_marker(root: Path) -> bool:
     「与当前 DSH 安装兼容」——独立复核以**伪造同构根**（26 个同名包目录，各只写一个生成的
     `lib/index.js`，内含 27 键 `Config` 与 16 个工具 `name`，零真实插件代码）实测 **rc=0**，
     即「静默通过」（假通过）。
-    真安装根自带产品标记：`package.json` 顶层含 `dsh` 键（实测真根 name=dsh-plugin-desktop、
-    version=2.0.18、顶层键含 dsh）。此处要求该标记存在，否则按本仓口径「**无法核验 ≠ 通过**」拒绝。
+    真安装根自带产品标记：`package.json` 顶层含 `dsh` 键（实测 2.0.24-next 真根 name=dsh-desktop-next、
+    version=2.0.24-next、顶层含 dsh，且根下有 `node_modules/@deepseek-ai/dsh`）。此处**同时**要求
+    「dsh 键」与「内核包在场」，否则按本仓口径「**无法核验 ≠ 通过**」拒绝。
+
+    F487（实测）：只看 `dsh` 键会被**预设自身的 `package.json`** 满足——本仓新增的 bundle 清单同样
+    含 `dsh.bundle.patch` ⇒ 以预设目录冒充安装根时旧判据放行，随后以 rc=1 报「不兼容」
+    （把「无法核验」误报成「不兼容」）。故加内核包在场判据。
     """
+    if not (root / "node_modules" / "@deepseek-ai" / "dsh").is_dir():
+        return False
     try:
         data = json.loads((root / "package.json").read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
@@ -216,8 +348,9 @@ def main() -> int:
     #   报「组合文件不存在：<仓库>/-h/agent.cordis.yml」——同一套 CLI 的用法约定不一致。
     if len(sys.argv) > 1 and sys.argv[1] in ('-h', '--help'):
         print("用法: preset-compat.py [<预设根>]")
-        print("  核验组合与当前 DSH 安装的兼容性（十项：插件包存在 / 配置键被接受 / 组与隔离形态 /")
-        print("  spawn 角色可达 / fork 禁用边界 / 角色 persona / 联网边界 / 不递归派遣 / 退役字段 / 声明块可组合）")
+        print("  核验组合与当前 DSH 安装的兼容性（十三项：插件包存在 / 配置键被接受 / 组与隔离形态 /")
+        print("  spawn 角色可达 / fork 禁用边界 / 角色 persona / 联网边界 / 不递归派遣 / 退役字段 /")
+        print("  声明块可组合 / 插件名与子路径导出 / bundle 形制与生成物对等 / 版本基线一致）")
         print("  环境变量: DSH_APP_ROOT（解包 app 目录）· DSH_ASAR（旧 asar 布局）")
         print("  退出码: 0=兼容 · 1=存在不兼容项 · 2=用法错误或未定位 DSH 安装")
         return 0
@@ -238,7 +371,7 @@ def main() -> int:
         if _envr and not os.path.isdir(_envr):
             _hint = f"（DSH_APP_ROOT={_envr} **不是目录**）"
         elif _envr:
-            _hint = f"（DSH_APP_ROOT={_envr} 是目录，但缺 dsh 产品标记）"
+            _hint = f"（DSH_APP_ROOT={_envr} 是目录，但缺 dsh 产品标记：无法核验安装真实性）"
         else:
             _hint = ""
         print(f"  ✗ 未定位 DSH 安装{_hint}：设 DSH_APP_ROOT（解包 app 目录）或 DSH_ASAR（旧 asar 路径）")
@@ -392,7 +525,8 @@ def main() -> int:
         fails.append("退役字段残留：" + ", ".join(sorted(set(retired_bad))))
     print(f"  {'✅' if not retired_bad else '✗'} 退役字段清理")
 
-    # 10) 声明块可被产品 CLI 组合（2.0.18 的 `--dump-config` / `--dump-config-schema`）
+    # 10) 声明块可被产品 CLI 组合（宿主自带 CLI 的 `--dump-config` / `--dump-config-schema`；
+    #     具体版本以 `<APP>/desktop-runtime.json` 为准，脚本不钉死版本号）
     #    边界（实测，MUST 知悉）：组合成功只证明「YAML 可解析 + patch/insert 结构可组合 + 条目被产品
     #    loader 接受」；**不证明插件可解析或可挂载**——把插件名改成不存在的包，`--dump-config` 仍 rc=0；
     #    坏 YAML 则 rc=1（`failed to parse …`）。诊断比对按「消息类别」（`[/N]` 索引归一化），
@@ -432,12 +566,12 @@ def main() -> int:
             # 管道采集（capture_output）与文件重定向各跑一次：二者字节数必须相等，
             # 否则说明 emit 在管道下被截断（F362：Node `process.exit` 丢弃管道缓冲）。
             emit = subprocess.run(
-                [node, str(declare), "emit"], capture_output=True, text=True, timeout=180,
+                [node, str(declare), "emit", "--target", "bundle"], capture_output=True, text=True, timeout=180,
                 cwd=str(root),
             )
             with open(patch, "w", encoding="utf-8") as fh:
                 emit_file = subprocess.run(
-                    [node, str(declare), "emit"], stdout=fh, stderr=subprocess.PIPE,
+                    [node, str(declare), "emit", "--target", "bundle"], stdout=fh, stderr=subprocess.PIPE,
                     text=True, timeout=180, cwd=str(root),
                 )
         except Exception as exc:
@@ -491,6 +625,166 @@ def main() -> int:
                 f"（{prof} profile；组合成功不证明插件可解析/可挂载）"
             )
             shutil.rmtree(tmpd, ignore_errors=True)
+
+    # 11) 插件名与子路径导出可解析：包目录必须在，带子路径时该包 `exports` 必须覆盖 `./<subpath>`。
+    #    独立失败域：`@deepseek-ai/<pkg>/<sub>` 这类引用在包退役某个子路径后仍然「包在」，
+    #    第 1 项（只查包目录）会放过它 ⇒ 必须单独核验子路径键，否则输出仍然全绿（假通过）。
+    named = [e for e in all_entries if e.get("name")]
+    name_bad: list[str] = []
+    ok_names = 0
+    try:
+        for e in named:
+            nm = e["name"]
+            if not nm.startswith(SCOPE + "/"):
+                ok_names += 1
+                continue
+            good, why = name_resolvable(app, nm)
+            if good:
+                ok_names += 1
+            else:
+                name_bad.append(f"{e['id']} → {nm} {why}")
+    except Exception as exc:  # 解析异常同属「无法核验」，不得裸 traceback
+        name_bad.append(f"无法核验（{type(exc).__name__}: {exc}）")
+    if name_bad:
+        fails.append("插件名不可解析：" + ", ".join(name_bad))
+    print(f"  {'✅' if not name_bad else '✗'} 插件名与子路径导出可解析（{ok_names}/{len(named)}）")
+
+    # 12) bundle 形制与生成物对等（bundle 描述符 ↔ `preset-declare.mjs emit` 的可复现产物）。
+    #     无 `package.json` 属过渡期旧形态：不判失败，但必须显式 `ℹ`（无法核验 ≠ 通过）。
+    manifest_path = root / "package.json"
+    manifest: dict | None = None
+    if not manifest_path.is_file():
+        print("  ℹ bundle 形制：无 package.json（旧形态，仅 profile patch 路径）——无法核验 ≠ 通过")
+    else:
+        bundle_bad: list[str] = []
+        try:
+            manifest = read_json_object(manifest_path)
+            if manifest is None:
+                bundle_bad.append("package.json 不可解析或顶层非对象")
+            else:
+                dsh_meta = manifest.get("dsh")
+                dsh_meta = dsh_meta if isinstance(dsh_meta, dict) else {}
+                bundle = dsh_meta.get("bundle")
+                bundle = bundle if isinstance(bundle, dict) else {}
+                patch_rel = bundle.get("patch")
+                patch_file: Path | None = None
+                if not isinstance(patch_rel, str) or not patch_rel.strip():
+                    bundle_bad.append("dsh.bundle.patch 缺失或非字符串")
+                else:
+                    patch_file = root / patch_rel
+                    if not patch_file.is_file():
+                        bundle_bad.append(f"dsh.bundle.patch 指向的文件不存在（{patch_rel}）")
+                        patch_file = None
+                if "engines" in dsh_meta:
+                    engines = dsh_meta.get("engines")
+                    if not isinstance(engines, dict):
+                        bundle_bad.append("dsh.engines 不是对象")
+                    elif "dsh" in engines and not isinstance(engines["dsh"], str):
+                        bundle_bad.append("dsh.engines.dsh 不是字符串")
+                if "compatibility" in dsh_meta:
+                    compat = dsh_meta.get("compatibility")
+                    if not isinstance(compat, dict):
+                        bundle_bad.append("dsh.compatibility 不是对象")
+                    elif "dshReleases" in compat and not isinstance(compat["dshReleases"], dict):
+                        bundle_bad.append("dsh.compatibility.dshReleases 不是对象")
+                if patch_file is not None:
+                    node_bin = shutil.which("node")
+                    declare = root / "plans" / "preset-declare.mjs"
+                    if node_bin is None:
+                        bundle_bad.append("缺 node，emit 无法执行——无法核验 ≠ 通过")
+                    elif not declare.is_file():
+                        bundle_bad.append("未找到 plans/preset-declare.mjs——无法核验 ≠ 通过")
+                    else:
+                        emit = None
+                        try:
+                            emit = subprocess.run(
+                                [node_bin, str(declare), "emit", "--target", "bundle"], cwd=str(root),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180,
+                            )
+                        except Exception as exc:
+                            bundle_bad.append(
+                                f"emit 执行失败（{type(exc).__name__}: {exc}）——无法核验 ≠ 通过"
+                            )
+                        if emit is not None:
+                            want = patch_file.read_bytes()
+                            got = emit.stdout or b""
+                            if emit.returncode != 0:
+                                bundle_bad.append(
+                                    f"emit 执行失败（rc={emit.returncode}）——无法核验 ≠ 通过"
+                                )
+                            elif got != want:
+                                bundle_bad.append(
+                                    f"bundle patch 与 emit 输出不一致"
+                                    f"（bundle {len(want)} B / emit {len(got)} B）"
+                                )
+        except Exception as exc:  # 形制/读取异常：显式记为不通过，不裸 traceback
+            bundle_bad.append(f"无法核验（{type(exc).__name__}: {exc}）")
+        if bundle_bad:
+            fails.append("bundle 形制或生成物：" + ", ".join(bundle_bad))
+        print(f"  {'✅' if not bundle_bad else '✗'} bundle 形制与生成物对等")
+
+    # 13) 版本基线一致：宿主 dsh 版本是唯一基线（包版本、bundle 钉版、release 声明三者都对齐它）。
+    host_dsh, host_prod = host_versions(app)
+    if not host_dsh:
+        print(
+            "  ℹ 版本基线：读不到宿主 dsh 版本"
+            "（<APP>/desktop-runtime.json 的 release.dshVersion 与 <APP>/package.json 的 version 均缺失）"
+            "——无法核验 ≠ 通过"
+        )
+        return 2
+    ver_bad: list[str] = []
+    try:
+        seen = 0
+        for pkg in sorted({"dsh"} | {p for p in pkgs if p.startswith("dsh")}):
+            pkg_dir = find_package(app, pkg)
+            if pkg_dir is None:
+                continue
+            meta = read_json_object(pkg_dir / "package.json") or {}
+            ver = meta.get("version")
+            seen += 1
+            if not isinstance(ver, str) or ver != host_dsh:
+                ver_bad.append(f"{pkg}={ver if isinstance(ver, str) else '未知'}（应为 {host_dsh}）")
+        if seen == 0:
+            ver_bad.append("未解析到任何 @deepseek-ai/dsh-* 包版本")
+        deps = (manifest or {}).get("dependencies")
+        if isinstance(deps, dict):
+            for dep in sorted(deps):
+                if not dep.startswith(SCOPE + "/"):
+                    continue
+                spec = deps[dep]
+                if not isinstance(spec, str) or spec != host_dsh:
+                    ver_bad.append(f"bundle 钉版 {dep}={spec}（须精确等于 {host_dsh}）")
+        dsh_meta = (manifest or {}).get("dsh")
+        dsh_meta = dsh_meta if isinstance(dsh_meta, dict) else {}
+        compat = dsh_meta.get("compatibility")
+        releases = compat.get("dshReleases") if isinstance(compat, dict) else None
+        if isinstance(releases, dict) and releases and host_dsh not in releases:
+            ver_bad.append(
+                f"dsh.compatibility.dshReleases 未包含 {host_dsh}"
+                f"（已声明 {', '.join(sorted(map(str, releases)))}）"
+            )
+    except Exception as exc:  # 版本读取异常同属「无法核验」
+        ver_bad.append(f"无法核验（{type(exc).__name__}: {exc}）")
+    # F484：仓内基线 `plans/host-baseline.json` 是文档侧的唯一真值（doc-consistency 第 31 类据此判
+    #   README 徽章/前置行与 docs 实测基线），它必须与**真实宿主**一致，否则「基线文件一改、文档全绿」
+    #   而宿主早已漂移——两处必须同源同刻。
+    base_p = root / "plans" / "host-baseline.json"
+    try:
+        base = read_json_object(base_p)
+        if not isinstance(base, dict):
+            ver_bad.append(f"{base_p.name} 不存在或不可解析（须由宿主实测填写）")
+        else:
+            b_app = str(base.get("app", "")).strip()
+            b_dsh = str(base.get("dsh", "")).strip()
+            if b_dsh != host_dsh:
+                ver_bad.append(f"host-baseline.json 的 dsh={b_dsh or '缺失'}（宿主 {host_dsh}）")
+            if host_prod and b_app != host_prod:
+                ver_bad.append(f"host-baseline.json 的 app={b_app or '缺失'}（宿主 {host_prod}）")
+    except Exception as exc:  # 基线读取异常同属「无法核验」
+        ver_bad.append(f"host-baseline.json 无法核验（{type(exc).__name__}: {exc}）")
+    if ver_bad:
+        fails.append("版本基线不一致：" + ", ".join(ver_bad))
+    print(f"  {'✅' if not ver_bad else '✗'} 版本基线一致（dsh {host_dsh}）")
 
     print(f"\n  DSH 安装：{app}")
     print(f"  条目 {len(entries)} 行；引用插件 {len(pkgs)} 个")

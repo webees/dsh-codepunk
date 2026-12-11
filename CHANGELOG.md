@@ -18,7 +18,18 @@
 
 ## [Unreleased]
 
+### 新增
+- **bundle 形制（`package.json` + `cordis.patch.yml`）成为预设注册主路径**：DSH NEXT 2.0.24-next（内核 0.2.2-rc.5）起，预设以「bundle 层」装载——`package.json` 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，`pnpm add`/插件管理安装后由 loader 自动叠加；profile 的 `cordis.patch.yml` 注入降为回退路径（离线或包不可发布时）。新增 `plans/preset-declare.mjs --target bundle`（生成物用 `node_modules/<包名>/` 前缀，因为 loader 的 `baseUrl` 锚在 **profile 目录**，实测 `new URL('node_modules/@webees/dsh-codepunk-preset/skills/', 'file://<profile>/')` 存在、以 bundle 目录为 base 不存在）、根 `package.json`、生成物 `cordis.patch.yml`（943 行）、`Makefile` 目标 `bundle`/`bundle-write`（漂移即 rc=1）。
+- **`plans/host-baseline.json`：宿主基线单一真值**，同时被 `doc-consistency` 第 31 类（文档侧）与 `preset-compat` 检查 13（宿主侧）核验，两侧必须同源同刻。
+
+### 变更
+- 版本基线升级到应用 `2.0.24-next` / 内核 `@deepseek-ai/dsh` `0.2.2-rc.5`（产品名 `DSH NEXT`）；`agent.cordis.yml` 移除已退役的 `tool-subagent-control/list-agents` 子路径引用（该包 `exports` 无此键）。
+- `doc-consistency` 新增**第 31 类**（版本声称 ↔ 基线），文档一致性类数 30 → 31；存活变异 226 → 228（新增 M230 版本声称、M231 bundle 形制）。
+
+
 ### 修复
+- **`plans/preset-compat.py` 的安装真实性判据只看 `package.json` 的 `dsh` 键**：本仓新增的 bundle 清单同样含 `dsh.bundle.patch` ⇒ 以预设目录冒充安装根时旧判据放行、随后以 rc=1 报「不兼容」（把「无法核验」误报成「不兼容」）。现要求**同时**满足「dsh 键」与「根下存在 `node_modules/@deepseek-ai/dsh`」，并加存活变异 M128-b。
+- **`emit` 在管道捕获下静默截断**：单次 `writeSync(1, …)` 只写出管道缓冲（实测 `out=$(node … emit)` 得 65714 B / 真实 71143 B），截断产物仍是合法 YAML 且丢掉末尾 hooks 的 `configPath`/`pluginRoot` 行、rc 仍为 0；改为「fd 1 置阻塞 + 循环补齐」后一致，并加存活变异 M232（两断言，长度对等 + 截断点之后的行走查）。
 - **运行根写域门要求记账型声明文件 ⇒ 合规实况被判「无法核验」（F482）**：D131 移除记账机制后运行根不再有 `README.md`，而 `plans/write-scope-check.sh --run-root` 仍要求其中含 `write_scope:` 登记段（5 键 + `cleanup_status` 取值）⇒ 门在**合规实况**上打「运行根缺 README.md」并 rc=2（交接门/合并门的前置读数形同空转）。修法：`--run-root` 改为**运行根实况核验**——判据 h（含子目录不得留备份/临时/编译缓存命名物）＋**新判据 j**（不得留记账载体：`ledger*.md` / `agents.yaml` / `findings` / `progress` / `patrol*.yaml`）＋顶层实况 INFO；缺 `find` ⇒ rc=2，命中 ⇒ rc=1 并报计数与前 6 条；`--exempt-from` 同时改为**显式清单文件**（每行一项，`#` 注释），不再从运行根登记段解析。实证：修前 `pm-write-scope.txt`（rc=2「缺 README.md」）、修后 `m173-c.txt`（残留 + 记账载体双命中 rc=1）与 `m229-*.txt`（合规实况 rc=0 / 载体点名 / 削弱后不再报）。
 - **重复行上限的棘轮未随内容治理下调 ⇒ 守护静默失效（F481）**：D129 声称「许可正文一次跨文件复制即被 B16 的跨文件重复行冗余拦截（上限 7000）」，该上限是内容治理早期按当时实况设的；此后削减持续生效，干净态实测降为 5925 字节，而夹具把一份 `LICENSE` 正文复制回 `docs/licensing.md` 只把总量推到 **6966**——距上限仅差 **34 字节**，于是 M225-b 由「命中」变为 **rc=0 假阴性**（守护静默失效，自检报「注入缺陷却未被捕获」）。修法：按 D118「阈值只降不升」把 `docs/development.md` §7.1 的**跨文件重复行冗余上限 7000 → 6500**（干净态 5925 仍合规、余量 575；一次许可正文复制 6966 即命中），并同步 D129 与夹具注释的声称。实证：`logs/r665/selftest-r665.log`（修前 M225-b rc=0）与 `logs/r665/f481-green-sandbox.txt`（修后 rc=1 且含「跨文件重复行冗余 6966 字节 > 上限 6500」，A5「成段重复」零命中）。教训：**棘轮型阈值 MUST 在每次内容削减后复核**——余量变小并不等于守护更强。
 - **变异夹具硬编码可漂移的计数声称 ⇒ 变异空转（F480）**：M216-a（目录行链式形态）与 M209-a（陈旧扩展名计数声称）两条夹具把 `docs/development.md` 目录行的 `（17 个 \`.sh\` + 3 个 \`.py\`…` 逐字写进断言里；本轮随台账机制移除删掉一个脚本后，实况计数变为 16，两条夹具的替换锚点失配 ⇒ 自检报「变异未生效（MUTFAIL）」而**判据本身并未失效**（夹具空转，非守护缺陷）。修法：两条夹具改为**派生**——用正则从实况行取出 `（N 个 \`.sh\` + M 个 \`.py\`…` 形态再构造变异体，并断言「唯一命中 + 确实变化」，未来再改计数也不会空转。教训：夹具锚点 MUST NOT 硬编码会被正常开发改动的**计数/名册型**文本，MUST 从实况派生或改锚在稳定结构上。

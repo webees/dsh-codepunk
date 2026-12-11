@@ -44,11 +44,13 @@ git switch -c feat/<主题>          # 本仓按主题分支开发，不直接�
 |---|---|---|
 | `bash -n plans/*.sh` | 全部 shell 脚本语法 | 0 通过 |
 | `node plans/preset-declare.mjs check` | 源 ↔ profile 内联副本漂移 | 0 一致 / 1 漂移 / 2 参数或环境错误 |
-| `bash plans/doc-consistency.sh` | 文档「声称 ↔ 实现」一致性 30 类 | 0 一致 / 1 不一致 / 2 环境或用法错误 |
+| `bash plans/doc-consistency.sh` | 文档「声称 ↔ 实现」一致性 31 类 | 0 一致 / 1 不一致 / 2 环境或用法错误 |
 | `bash plans/preset-audit.sh` | 5 组 rubric 审计 | 0 全达标 / 1 有失分 / 2 预设根不存在 |
 | `bash plans/preset-score.sh` | 16 指标评分 | 0 全满分 / 1 有失分 / 2 环境或用法错误 |
-| `bash plans/checker-self-test.sh` | 检查器存活自检（226 项变异） | 0 全部捕获 / 1 有未捕获 / 2 环境或自检问题 |
+| `bash plans/checker-self-test.sh` | 检查器存活自检（229 项变异） | 0 全部捕获 / 1 有未捕获 / 2 环境或自检问题 |
 | `bash plans/verify-battery.sh` | 完整验证电池（11 项，一次跑完） | 0 全通过 / 1 有失败项 / 2 无法进入预设根 |
+| `make bundle` | `cordis.patch.yml` 与声明源是否逐字节对等（bundle 形态加载面） | 0 一致 / 1 漂移 / 2 缺 node |
+| `make bundle-write` | 由声明源重新生成 `cordis.patch.yml` | 0 已重写 / 2 生成失败 |
 | `bash plans/dsh-codepunk-leak-guard.sh --history` | 泄露防护门（近 20 提交与新增行） | 0 通过 / 1 命中阻断 / 2 用法或环境错误 |
 
 判读要点：
@@ -120,8 +122,8 @@ bash plans/dsh-codepunk-init.sh --check    # 只断言不写盘；非零退出�
 
 | 计数 | 派生命令 | 当前实况 |
 |---|---|---|
-| 变异项数 | `grep -oE 'M[0-9]+' plans/checker-self-test.sh \| sort -u \| wc -l` | 226（M1–M226） |
-| 文档一致性类数 | `grep -cE '^echo "\[[0-9]+' plans/doc-consistency.sh` | 30 |
+| 变异项数 | `grep -oE 'M[0-9]+' plans/checker-self-test.sh \| sort -u \| wc -l` | 229（M1–M232） |
+| 文档一致性类数 | `grep -cE '^echo "\[[0-9]+' plans/doc-consistency.sh` | 31 |
 | 电池项数 | `grep -cE '^# [0-9]+\)' plans/verify-battery.sh` | 11 |
 | 保真语义类数 | 用 `ast` 取 `plans/fidelity-gate.py` 中 `PATTERNS` 的键数 | 14 |
 
@@ -145,8 +147,8 @@ bash plans/dsh-codepunk-init.sh --check    # 只断言不写盘；非零退出�
 
 `README.md` 是使用者向的**计数权威宣称处**，下列声称必须与实现一致且**全文唯一**（同一数字在多处出现时，每处都会各自被校验）：
 
-1. 质量工具表的项数：16 指标 / 5 组 / **11 项**电池 / **226 项**变异（M1–M226）/ **14 类**保真。
-2. 计数口径文案中的示例（如「18 references」「16 benchmarks」一类声称）。
+1. 质量工具表的项数：16 指标 / 5 组 / **11 项**电池 / **229 项**变异（M1–M232）/ **14 类**保真。
+2. 计数口径文案中的示例（references / benchmarks 篇数一类声称）：数字须取自实现或目录实况（见 §7 的派生命令），并以对应脚本的实际输出为准，**勿手写**陈旧值。
 3. 硬规则上限、阶段数（六阶段）、角色数（12 个内建角色 preset = 11 个命名岗位 + generic worker；2 个外部后端为禁用态；出现「13 岗位」须带历史或例外标记）。
 
 改动目录结构段时另须注意：`verify-battery.sh` 会比对 **README 目录树 ↔ 仓内跟踪文件**，死条目与漏列都判失败。
@@ -169,7 +171,7 @@ bash plans/dsh-codepunk-init.sh --check    # 只断言不写盘；非零退出�
 | 门禁报出莫须有的不一致 | 显式设了 C/POSIX 或非 UTF-8 locale | 取消显式设置，让脚本自行固定 UTF-8 |
 | `plans/` 内跑门禁后出现杂散项 | 生成了 `plans/__pycache__/*.pyc` | 已被 `.gitignore` 反向忽略；勿提交 |
 | 改了脚本但行为没变 | 运行期读的是总库副本 | 跑 `bash plans/dsh-codepunk-init.sh` 同步 |
-| 改了组合但会话里没变 | 插件配置在进程启动时读取 | 重启 DSH Desktop（新开对话不重读） |
+| 改了组合但会话里没变 | 插件配置在进程启动时读取 | 重启 DSH NEXT（新开对话不重读） |
 | `verify-battery.sh` 报「目录树与仓内文件不一致」 | README 目录结构段漏列或写了不存在的条目 | 同步 README 该段 |
 | 某一项报「无法核验」 | 缺运行时或依赖 | 补齐环境后重跑；**不得当作通过** |
 

@@ -5,7 +5,7 @@
 > 调研岗 ind-res（行业分析）｜检索窗口 2026-08-26 03:00–03:20（UTC+7）
 > 归属 dsh-codepunk（预设 meta 调研，R13 归位 benchmarks/）｜状态 交付工程主责（run-lead）审核；禁直接投递实现组
 
-> **版本漂移记录（滚动更新）**：本简报为 2026-08-26 快照。后续复核：npm `@deepseek-ai/dsh` 已至 **0.1.5-rc.1**（2026-09-13 实测 `npm view`）；DSH Desktop 外壳 **2.0.9**（2026-09-10 更新，`app.asar` 结构变化；`app.asar.unpacked` 仅剩 node-addon 包）。2026-09-13 已按 §0.0 对齐表全量复核：24 个引用插件包全部存在、`entryListSchema` 解析通过（18 顶层条目）、`toolFilter` 工具名全有效、三组 `isolate` realm 齐备；官方 standard 预设新增 `command-goal` 与 `present` 两行（本预设已同步）。
+> **版本漂移记录（滚动更新）**：本简报为 2026-08-26 快照。后续复核：当时 npm `@deepseek-ai/dsh` 已至 **0.1.5-rc.1**（2026-09-13 实测 `npm view`）；DSH 外壳 **2.0.9**（2026-09-10 更新，`app.asar` 结构变化；`app.asar.unpacked` 仅剩 node-addon 包）。2026-09-13 已按 §0.0 对齐表全量复核：24 个引用插件包全部存在、`entryListSchema` 解析通过（18 顶层条目）、`toolFilter` 工具名全有效、三组 `isolate` realm 齐备；官方 standard 预设新增 `command-goal` 与 `present` 两行（本预设已同步）。**2026-12-12 实读基线**：应用 `2.0.24-next` / 内核 `0.2.2-rc.5`（`$DSH_APP_ROOT/desktop-runtime.json`）；上列 0.1.5-rc.1 / 2.0.9 均为该段历史记录。**2026-12-12 实读基线**：应用 `2.0.24-next` / 内核 `0.2.2-rc.5`（`$DSH_APP_ROOT/desktop-runtime.json`）；上列 0.1.5-rc.1 / 2.0.9 均为该段历史记录。
 > 快照日期 2026-08-26——内容为该日实况；上游版本漂移后不代表现状
 
 ## 0. 检索窗口 / 渠道说明（透明披露）
@@ -18,7 +18,7 @@
 | curl `deepseek.com/harness`（官方主页） | ✅ 成功（302 跟随） | 中文主页文案可用 |
 | curl `registry.npmjs.org`（npm 包元数据） | ✅ 成功 | `@deepseek-ai/dsh` 0.1.1-rc.2 |
 | curl `github.com/.../discussions`（社区） | ✅ 部分 | 列表页 HTML 可解析出标题（含 1 条已知 Bug 讨论） |
-| 本地安装的 DSH Desktop（`app.asar.unpacked`）| 检查点存在（build/lib/node_modules） | **仅作背景，未深入反编译**；本简报不引其内容为来源 |
+| 本地安装的 DSH（`app.asar.unpacked`）| 检查点存在（build/lib/node_modules） | **仅作背景，未深入反编译**；本简报不引其内容为来源 |
 
 **关键事实**：DeepSeek Harness 是**公开开源项目**（官方仓库 + MIT 协议 + 官网 + npm 发行），公开一手资料极其丰富，不存在「公开信息有限」的情况。以下内容全部来自官方仓库原文。
 
@@ -113,7 +113,7 @@
 
 来源：[docs/subsystems/agent-team.md](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/agent-team.md)（[F]）
 
-- `ctx.agentTeams`（`dsh-experimental-agent-team` + `dsh-experimental-tool-agent-team`）：Lead Session 为根，teammate = named continuable 直接子代理（context `fresh`/`fork`）。
+- `ctx.agentTeams`（`@deepseek-ai/dsh-agent-team` + `@deepseek-ai/dsh-tool-agent-team`）：Lead Session 为根，teammate = named continuable 直接子代理（context `fresh`/`fork`）。
 - **持久 mailbox**（TeamMessageSnapshot，delivery `quiet|wakeup`，目标落盘才算送达、去重键含 sender/id）。
 - **共享任务 DAG**（TeamTaskSnapshot：`revision` CAS、`blockedBy` 无环、`writeScopes` 为建议路径前缀非锁）→ 与 dsh-codepunk 的 chunks.yaml（write_paths 互斥 + depends_on 无环）几乎一一映射。
 - 工具：`spawn_teammate`/`send_message`/`team_task_create`/`team_task_get`/`list_agents`/`interrupt_agent`/`followup_task`；服务含 `waitForChange(timeoutMs)`（10s–1h 等待变化）。
@@ -142,7 +142,7 @@
 
 - **Jobs**：`ctx.jobs` + `job_kill/job_list/job_output`（后台任务统一收集机制，与 dsh-codepunk 用法一致）。[F] [docs/architecture.md](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md)
 - **调度**：`dsh-schedule` `schedule_create/delete/list`（时间调度被明确排除在 goal 之外，属独立能力）。[F] [docs/tool-catalog.md](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/tool-catalog.md)
-- **Hooks**：`dsh-hooks-claude-code` / `dsh-hooks-codex`（把 CC/Codex 的 hook 事件桥接进 harness，含 `permissionDecision: ask`）。[F] [docs/config-catalog.md](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/config-catalog.md)
+- **Hooks**：`dsh-hooks-claude-code` / `dsh-hooks-codex`（把 CC/Codex 的 hook 事件桥接进 harness，含 `permissionDecision: ask`）。现状注：`dsh-hooks-claude-code` 在 `0.2.2-rc.5` 存在但**不在产品包体内**（须部署方自行安装）；`dsh-hooks-codex` 在产品内不存在，属第三方/独立构建。[F] [docs/config-catalog.md](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/config-catalog.md)
 - **MCP**：`dsh-mcp-client`（MCP 客户端插件）。[F] 同上
 - **Persistent terminal/PTY**：`dsh-tool-terminal`（`terminal_*`）。[F]
 - **LSP**：`dsh-tool-lsp` / `dsh-lsp-stdio`。 [F]
@@ -157,7 +157,7 @@
 | 对照方 | DSH 官方叙述 | 依据 |
 |---|---|---|
 | Claude Code | ① dynamic workflows（脚本编排）是 CC 能力，DSH workflow 契约与之兼容并有 2 处有意分歧；② CC goals 的「goal vs 定时 loop」区分被采纳，但评价器（evaluator）**明确不复制**；③ 提供 `dsh-subagent-claude-code`（Agent SDK 驱动 CC 进程做子代理）+ `dsh-hooks-claude-code` hook 桥 | [dynamic-workflows](https://github.com/deepseek-ai/deepseek-harness/blob/master/.agents/notes/implemented/feature/2026-07-05-dynamic-workflows.md)、[harness-level-loop](https://github.com/deepseek-ai/deepseek-harness/blob/master/.agents/notes/implemented/feature/2026-07-16-harness-level-loop.md)、[subagent seam](https://github.com/deepseek-ai/deepseek-harness/blob/master/.agents/notes/implemented/feature/2026-06-21-subagent-capability-seam.md) |
-| Codex | `/goal` TUI 形态是 DSH 人类侧 UX 参照（附 commit 锚点）；提供 `dsh-subagent-codex`（官方 Codex app-server 一次性子代理）+ `dsh-hooks-codex` hook 桥 | 同上 |
+| Codex | `/goal` TUI 形态是 DSH 人类侧 UX 参照（附 commit 锚点）；提供 `dsh-subagent-codex`（官方 Codex app-server 一次性子代理）+ `dsh-hooks-codex` hook 桥（该包不随产品提供） | 同上 |
 | Kimi Code / OpenCode | skill 渐进式披露五个产品收敛一致（官方列举） | [skill-system](https://github.com/deepseek-ai/deepseek-harness/blob/master/.agents/notes/implemented/feature/2026-07-05-skill-system.md) |
 | Cursor | **官方资料无任何互操作/对比提及**（全树 grep 仅命中无关的 `cursor.ts` 游标文件） | [I] 全仓库目录树检索 |
 

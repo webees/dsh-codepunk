@@ -2221,6 +2221,77 @@ PYEOF
 else
   na "缺 python3：第 30 类（禁止记账机制）无法核验"
 fi
+echo "[31] 版本声称与宿主基线一致（plans/host-baseline.json ⇄ README ⇄ docs）"
+if codepunk_have python3; then
+VER_OUT=$(python3 <<'PYEOF'
+import json, os, re, glob
+BASE_P = 'plans/host-baseline.json'
+KEY_SCAN = ('README.md',)
+try:
+    base = json.load(open(BASE_P, encoding='utf-8'))
+    app, dsh = str(base['app']).strip(), str(base['dsh']).strip()
+    if not app or not dsh:
+        raise ValueError('app/dsh 为空')
+except Exception as exc:
+    print('FINDINGS 基线不可读（%s: %s）——无法核验 ≠ 通过' % (BASE_P, exc))
+    raise SystemExit(0)
+bad = []
+# ① 三处硬锚点：徽章 / README 前置行 / docs/deployment.md 实测基线行
+def show(v):
+    return v.replace('--', '-')
+def line_of(path, pat, flags=0):
+    if not os.path.exists(path):
+        return None
+    for i, l in enumerate(open(path, encoding='utf-8', errors='replace'), 1):
+        m = re.search(pat, l, flags)
+        if m:
+            return i, l
+    return None
+BADGE = r'badge/DeepSeek%20Harness-([0-9][0-9A-Za-z.\-]*?)-(?:brightgreen|green|yellowgreen|yellow|orange|red|blue|blueviolet|purple|lightgrey|grey)\.svg'
+r = line_of('README.md', BADGE)
+if not r:
+    bad.append('README.md 缺宿主徽章（badge/DeepSeek%20Harness-<ver>.svg）')
+elif show(re.search(BADGE, r[1]).group(1)) != app:
+    bad.append('README.md:%d 徽章版本=%s（基线 app=%s）' % (r[0], show(re.search(BADGE, r[1]).group(1)), app))
+r = line_of('README.md', r'本仓实测应用版本\s*`?([0-9][0-9A-Za-z.\-]*)')
+if not r:
+    bad.append('README.md 缺「本仓实测应用版本 <v>」前置声明')
+elif re.search(r'本仓实测应用版本\s*`?([0-9][0-9A-Za-z.\-]*)', r[1]).group(1) != app:
+    bad.append('README.md:%d 前置行应用版本=%s（基线 app=%s）' % (r[0], re.search(r'本仓实测应用版本\s*`?([0-9][0-9A-Za-z.\-]*)', r[1]).group(1), app))
+r = line_of('docs/deployment.md', r'实测基线\s*\|[^|]*应用\s*`([^`]+)`')
+if not r:
+    bad.append('docs/deployment.md 缺「实测基线 | 应用 `<a>` / 内核 `<d>`」行')
+else:
+    got = re.search(r'实测基线\s*\|[^|]*应用\s*`([^`]+)`', r[1]).group(1)
+    want = re.search(r'内核\s*`[^`]*`\s*`([^`]+)`', r[1])
+    if got != app:
+        bad.append('docs/deployment.md:%d 实测基线应用=%s（基线 app=%s）' % (r[0], got, app))
+    if not want:
+        bad.append('docs/deployment.md:%d 实测基线行缺内核版本取值' % r[0])
+    elif want.group(1) != dsh:
+        bad.append('docs/deployment.md:%d 实测基线内核=%s（基线 dsh=%s）' % (r[0], want.group(1), dsh))
+# ② 扫描「当前状态声明面」：README.md + docs/*.md，非基线版本须带历史标记
+MARKER = re.compile(r'(分界|此前|历史|快照|旧版|自\s*[0-9])')
+TOK = re.compile(r'\b\d+\.\d+\.\d+(?:-next|-rc\.\d+)?\b')
+KEEP = {app, dsh}
+for path in ['README.md'] + sorted(glob.glob('docs/**/*.md', recursive=True)):
+    if not os.path.exists(path):
+        continue
+    for i, l in enumerate(open(path, encoding='utf-8', errors='replace'), 1):
+        norm = l.replace('--', '-')
+        stale = [t for t in TOK.findall(norm) if t not in KEEP]
+        if stale and not MARKER.search(l):
+            bad.append('%s:%d 版本 %s 不等于基线（app=%s/dsh=%s）且无历史标记' % (path, i, '/'.join(stale), app, dsh))
+print('FINDINGS ' + '; '.join(bad[:8]) if bad else 'CLEAN 0')
+PYEOF
+)
+  case "$VER_OUT" in
+    FINDINGS\ *) bad "第 31 类（版本声称）→ ${VER_OUT#FINDINGS }" ;;
+    *) ok "版本声称与基线一致（${VER_OUT#CLEAN } 处硬锚点/扫描不一致）" ;;
+  esac
+else
+  na "缺 python3：第 31 类（版本声称）无法核验"
+fi
 if [ "$NFAIL" = 0 ]; then echo "✔ 无硬性不一致（${NCLASS} 类检查）"; exit 0; fi
 # F421：归因 MUST 区分「不一致」与「无法核验」（na() 计数另计）——旧实现把两者合并成
 #   「存在 N 处不一致」，把环境缺口说成文档缺陷（实测：`GIT_INDEX_FILE` 错指时本类 rc=1

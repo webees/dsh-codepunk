@@ -23,16 +23,8 @@ _EG="$(dirname "${BASH_SOURCE[0]:-$0}")/env-guard.sh"; [ -r "$_EG" ] || { echo "
 #   而本脚本的 M149 变异自述「`-h`/`--help` 约定……第 20 类探针 MUST 覆盖全部实现者」——
 #   自身却是缺口（自相矛盾）。现补上。
 SKIPPED=0      # F374：**跳过**计数（环境受限而未执行的变异）——结论行 MUST 据实报告覆盖
-# F406（环境前提预检，与 F404/F405 同族）：本套件多处变异经 `node plans/preset-declare.mjs` /
-#   `node plans/ps-validate.mjs` 施加与断言。缺 `node` 时这些断言以 **rc=127** 收场并报
-#   「变异未生效（…自检自身问题，非守护问题）」⇒ 触发终局 MUTFAIL 门 ⇒ 整轮**假失败**，
-#   且诊断把操作者引向「自检脚本问题」而非「环境缺 node」（误导）。
-#   实测（R646 首跑日志 logs/selftest-r646.log）：持久 shell 重置后 PATH 不含 /opt/homebrew/bin
-#   ⇒ M51 / M138 / M139 三条 ‼ + rc=127 + 终局 `✗ 自检失败：有变异未生效`。
-#   ⇒ 显式预检，缺失即判 rc=2 并给出真实原因（无法核验 ≠ 通过；缺依赖不是守护缺陷）。
-#   注：预检 MUST 在 `-h`/`--coverage-echo` 等**无副作用钩子之后**（帮助与钩子不得要求 node，
-#   否则 doc-consistency 第 5 类的退出码契约 `-h ⇒ rc=0` 会漂移——实测本预检放在参数处理之前时该门即报
-#   `退出码契约漂移 → checker-self-test -h(rc=2,want=0)`）。
+# F406：缺 `node` 时相关变异以 rc=127 收场并触发 MUTFAIL（假失败且误导归因）⇒ 缺失即 rc=2 并给真因；
+#   预检 MUST 排在 `-h`/`--coverage-echo` 之后（帮助与钩子不得要求 node，见第 5 类退出码契约）。
 has_deps() {
   for _t in node python3 bash; do
     command -v "$_t" >/dev/null 2>&1 || return 1
@@ -83,13 +75,9 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/cst.XXXXXX")" || { echo "✗ 无法建临时�
 trap 'rm -rf "$work"' EXIT
 
 # ── 并发互斥（F410）──────────────────────────────────────────────────────────
-#   为什么 MUST：本套件把 **${SRC}（调用方给出的预设根，通常是真仓库）** 当**可写共享资源**使用 ——
-#   M189 的密封探针 `$SRC/.seal-probe-m189` 直接写入源树，`fresh()` 又整树复制 `$SRC` 到沙箱 ⇒
-#   同一 `$SRC` 上并行两次自检会互相观察对方的探针、半成品副本与瞬时改动。
-#   实证（本仓 R648）：一次与另一次自检重叠的运行产出 rc=1 的**幻影失败**（M194 三条断言拿到
-#   doc-consistency rc=2，而不是期望的 1/0），而同一配置的**三次单跑**均为 195/195 rc=0 ⇒
-#   结论不可复现、无法归因（「不可复现 ≠ 通过」的同族问题）。
-#   锁：键＝`$SRC` 解析后的绝对路径（cksum 取整），落 `${TMPDIR:-/tmp}`；持锁者写 pid 文件；
+#   为什么 MUST：`${SRC}` 是**可写共享资源**（封印探针写入源树、`fresh()` 整树复制）⇒ 并行两次自检
+#   互相污染、结论不可归因（实证 R648 幻影失败，同配置单跑三次全绿）。
+#   锁：键＝`$SRC` 解析后绝对路径（cksum），落 `${TMPDIR:-/tmp}`；持锁者写 pid 文件。
 #   持有者存活 ⇒ 拒绝启动（rc=2）；pid 不存在（陈旧锁）⇒ 接管并继续；退出时由 EXIT trap 释放。
 LOCK_DIR=""
 # 锁键 MUST 两侧口径一致：调用方给的路径可能是符号链接形态（macOS 上 /var、/tmp 均指向 /private/…），
@@ -1678,6 +1666,11 @@ fresh
 mkdir -p "$work/cur/node_modules/@deepseek-ai/fake-pkg/lib" && printf 'export const x = 1;\n' > "$work/cur/node_modules/@deepseek-ai/fake-pkg/lib/index.js"
 check_rc "M128 伪造根（无 dsh 产品标记）→ compat rc 2 且报「无法核验安装真实性」" \
   "DSH_APP_ROOT=\"$work/cur\" python3 plans/preset-compat.py ." 2 "无法核验安装真实性"
+# F487：预设自身 package.json 也带 `dsh` 键（bundle 清单）⇒ 仅判该键会把预设目录当安装根。
+#   加「根下存在 node_modules/@deepseek-ai/dsh」后，同一夹具改为走定位层拒答（消息含「缺 dsh 产品标记」）。
+fresh   # 干净的预设副本（有 dsh 键、无 node_modules）——不得被当成安装根
+check_rc "M128-b 预设目录冒充安装根（有 dsh 键、无内核包）⇒ 须 rc=2 拒答" \
+  "DSH_APP_ROOT=\"$work/cur\" python3 plans/preset-compat.py . | grep -c '缺 dsh 产品标记'" 0
 
 echo "[M130 Markdown 表格列数一致（doc-consistency 第 24 类存活）]"
 fresh
@@ -2292,12 +2285,9 @@ check_rc "M163-b 干净副本须报均被记载（断言非空转）" \
   "bash plans/doc-consistency.sh 2>&1 | grep -qF '外部输入变量均被记载'" 0
 
 echo "[M164 写盘护栏拦截层（hooks）行为契约（轮次 628 接入实测）]"
-# 守护点：`plans/hook-write-scope.py`（PreToolUse 命令钩子；配置 `plans/hooks/hooks.json`，
-#   条目 `agent.cordis.yml` 的 `hooks-write-scope`）。三条断言：
-#   a) denylist 路径作 `write.file_path` ⇒ **退出码 2** 且 stderr 含**规则名**（阻断语义 + 理由可读）；
-#   b) 预设仓库内路径 ⇒ **退出码 0**（放行集不被误拦）；
-#   c) 非空转：抹掉阻断分支（`return EXIT_BLOCK` → `return EXIT_ALLOW`）后，a 的规则名**不得再出现**
-#      ——若仍出现，说明断言命中的是别处的回显而非真实阻断路径（守卫空转）。
+# 守护点 `plans/hook-write-scope.py`（`plans/hooks/hooks.json` ← `agent.cordis.yml` 的
+#   `hooks-write-scope`）。断言：denylist 路径 ⇒ rc=2 + 规则名；仓内路径 ⇒ rc=0；抹掉阻断分支后
+#   规则名不得再出现（非空转）。
 # 夹具纪律（类 14）：denylist 路径与规则名一律**运行时拼接**，不在本文件写出可被本仓守卫命中的字面量；
 #   载荷经 `--fixture <文件>` 传入（避免管道，且 hook 自身以 `-h` 作帮助开关）。
 fresh
@@ -2317,13 +2307,9 @@ mutate "M164-a 断言依赖的规则名确在 hook 源码内" \
   "$work/cur/plans/hook-write-scope.py" "$m164_rule"
 check_rc "M164-b 预设仓库内路径须放行（rc=0）" \
   "HOME='$m164_home' python3 plans/hook-write-scope.py --fixture m164-allow.json 2>&1" 0
-# F367（本轮实测）：黑名单比对曾有两条**静默绕过**（未命中即放行，无任何提示）——
-#   d) `//etc/hosts`：POSIX 归一（`posixpath.normpath`）**保留前导双斜杠** ⇒ 与根 `/etc` 的字面
-#      前缀比对不成立，而 POSIX 平台上它就是 `/etc/hosts`（同一文件）；
-#   e) 大小写变体 `/ETC/hosts`：macOS 默认卷（APFS/HFS+）不区分大小写 ⇒ 同一文件。
-#   两者现已归一（折叠前导多斜杠 + 不敏感平台比对折叠），并**写进契约 §8.3/§8.4**。
-#   位置纪律：本段 MUST 排在下方 `fresh` + M164-c 变异**之前**——M164-c 会把阻断分支抹掉，
-#   排在它之后的断言实际运行在「阻断已失效」的副本里（首版即因此假红，见自纠记录）。
+# F367（实测）：黑名单比对曾有两条静默绕过——`//etc/hosts`（POSIX 归一保留前导双斜杠）与
+#   `/ETC/hosts`（macOS 卷不区分大小写）；现均已归一（见契约 §8.3/§8.4）。
+#   位置纪律：本段 MUST 排在下方 `fresh` + M164-c 变异**之前**（M164-c 会抹掉阻断分支）。
 m164_sys="$(printf '/%s/%s' '' 'etc/hosts')"                       # ⇒ //etc/hosts
 printf '{"session_id":"m164d","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"write","tool_input":{"file_path":"%s"}}' \
   "$work/cur" "$m164_sys" > "$work/cur/m164-slash.json"
@@ -2359,13 +2345,16 @@ if codepunk_have node; then
   while [ "$i" -lt 2000 ]; do printf '# filler %s\n' "$i"; i=$((i + 1)); done >> "$work/cur/agent.cordis.yml"
   m165_cmd='a=$(node plans/preset-declare.mjs emit | wc -c); node plans/preset-declare.mjs emit > "$work/m165.yml"; b=$(wc -c < "$work/m165.yml"); if [ "$a" = "$b" ]; then echo "PIPE_OK a=$a"; else echo "✗ emit 管道截断 a=$a b=$b"; exit 1; fi'
   check_rc "M165-a emit 管道输出须与文件重定向等长" "$m165_cmd" 0 "PIPE_OK"
-  m165_before=$(grep -c 'process.stdout.write' "$work/cur/plans/preset-declare.mjs" || true)
-  sed -i.bak 's/writeSync(1, renderAll/process.stdout.write(renderAll/' "$work/cur/plans/preset-declare.mjs"
-  m165_after=$(grep -c 'process.stdout.write' "$work/cur/plans/preset-declare.mjs" || true)
-  if [ "$m165_after" -gt "$m165_before" ]; then
-    echo "  · M165-b 变异落地（process.stdout.write ${m165_before} → ${m165_after}）"
+  # 变异＝退回「非阻塞 + 单次写」（F486 形态：管道写满即静默截断）；锚点须随实现更新。
+  m165_before=$(grep -c 'off += writeSync(1, buf, off' "$work/cur/plans/preset-declare.mjs" || true)
+  sed -i.bak -e 's/setBlocking?.(true)/setBlocking?.(false)/' \
+    -e 's/for (let off = 0; off < buf.length; ) off += writeSync(1, buf, off, buf.length - off);/writeSync(1, buf);/' \
+    "$work/cur/plans/preset-declare.mjs"
+  m165_after=$(grep -c 'off += writeSync(1, buf, off' "$work/cur/plans/preset-declare.mjs" || true)
+  if [ "$m165_after" -lt "$m165_before" ]; then
+    echo "  · M165-b 变异落地（循环补齐 ${m165_before} → ${m165_after}）"
   else
-    printf '  ‼ 变异未生效（M165-b：emit 退回异步写）——自检自身问题，非守护问题\n' >&2
+    printf '  ‼ 变异未生效（M165-b：emit 退回单次非阻塞写）——自检自身问题，非守护问题\n' >&2
     MUTFAIL=1
   fi
   check_rc "M165-b 管道截断须被检出" "$m165_cmd" 1 "管道截断"
@@ -2915,11 +2904,8 @@ fresh
 
 
 # ── M195：守卫 --history 的覆盖率可见性（F409）──────────────────────────────────
-#   机理：tree 模式会报「已扫描 N 个跟踪文件」且零输入以 2 拒绝（F387/F250），但 history 模式原实现
-#   只打印「✓ 通过（禁词 25 条 + 通用模式 5 类）」，不报实际扫描的提交数 ⇒ **浅克隆**（`.git/shallow`
-#   在场：CI 的 depth=1 检出、只取一层的克隆都属此列）与**空仓库**下 `git log` 只返回可见提交，
-#   输出却与全历史扫描无法区分（红证实测：`--depth 1` 克隆 rc=0 且与完整仓同形，见运行根
-#   `logs/r648/p2-shallow-history.txt`）⇒ 审计者会误以为全历史已核验。
+#   机理：history 模式原只打「✓ 通过（禁词 N 条…）」，不报扫描提交数 ⇒ 浅克隆（`.git/shallow`）与空仓库
+#   的输出与全历史扫描无法区分（红证：`--depth 1` 克隆 rc=0 且同形）⇒ 审计者误判「全历史已核验」。
 #   断言：a) 浅克隆 ⇒ rc=2 且说明「浅克隆」；b) 空仓库 ⇒ rc=2 且说明「空仓库」；
 #        c) 完整仓 ⇒ rc=0 且输出含「已扫描」（覆盖率可见）；d) 仅删浅克隆守卫 ⇒ 浅克隆复现 rc=0（证明该守卫非空转）。
 _m195_deny="DSH_CODEPUNK_DENYLIST='leakwordalpha:leakwordbeta'"
@@ -2964,11 +2950,7 @@ check_contains "M195-c 完整仓通过时须报出实际扫描的提交数（覆
 fresh
 
 
-# ── M196：自检自身的并发互斥（F410）─────────────────────────────────────────────
-#   机理：本套件把 `$SRC`（调用方给的预设根，通常是真仓库）当**可写共享资源**用 —— M189 的密封探针
-#   `$SRC/.seal-probe-m189` 写进源树、`fresh()` 整树复制 `$SRC` ⇒ 同一 `$SRC` 上并行两次自检会互相
-#   观察对方的探针/半成品副本（实证 R648：一次与另一次重叠的运行产出 rc=1 幻影失败——M194 三条断言
-#   得到 doc-consistency rc=2，而同配置三次单跑均 195/195 rc=0）。
+# ── M196：自检自身的并发互斥（F410）——机理见上方「并发互斥」块───────────────────
 #   断言：a) 集成——同预设根上已持锁（持有者存活）⇒ 子实例 rc=2 且说明「另一次自检」；
 #        b) 陈旧锁（pid 已不存在）⇒ `--lock-echo` rc=0 且说明「接管陈旧锁」；
 #        c) 无锁 ⇒ `--lock-echo` rc=0、不报「接管」，且退出后锁目录已被释放（EXIT trap 非空转）；
@@ -4210,7 +4192,53 @@ check_no_match "M229-d 削弱（关闭判据 j）⇒ 记账载体不再被点名
   "bash plans/write-scope-check.sh --run-root '$_m229_book' 2>&1" "存在记账载体"
 fresh
 
-#   排查方向被误导。故：先判密封，再判变异落地（顺序由 M200 静态守护）。
+# ── M230/M231：DSH NEXT 升级轮新增守护（版本声称 / bundle 形制）──────────────
+mutation_py() {  # $1=目标文件 $2=旧串 $3=新串
+  python3 - "$1" "$2" "$3" <<'PYEOF'
+import sys
+p, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
+t = open(p, encoding='utf-8').read()
+assert old in t, 'M230/M231 锚点缺失'
+open(p, 'w', encoding='utf-8').write(t.replace(old, new, 1))
+PYEOF
+}
+echo "[M230 版本声称门（F483：宿主 2.0.24-next 而 README 徽章仍写 2.0.18，四门禁全绿）]"
+fresh
+mutation_py "$work/cur/README.md" 'Harness-2.0.24--next-blue.svg' 'Harness-2.0.18-blue.svg'
+check_rc "M230-a 徽章版本≠基线 ⇒ 文档门须失败并点名徽章" \
+  "bash plans/doc-consistency.sh" 1 "徽章版本"
+fresh
+printf '\n自检夹具：实测应用版本 2.0.9，兼容核验已通过。\n' >> "$work/cur/docs/faq.md"
+check_rc "M230-b 状态声明面内的陈旧版本号（无历史标记）⇒ 须失败并点名该文件" \
+  "bash plans/doc-consistency.sh" 1 "docs/faq.md"
+fresh
+mutation_py "$work/cur/README.md" 'Harness-2.0.24--next-blue.svg' 'Harness-2.0.18-blue.svg'
+mutation_py "$work/cur/plans/doc-consistency.sh" \
+  "print('FINDINGS ' + '; '.join(bad[:8]) if bad else 'CLEAN 0')" \
+  "print('FINDINGS ' + '; '.join(bad[:0]) if bad else 'CLEAN 0')"
+check_no_match "M230-c 削弱（清空失败清单）⇒ 同一陈旧徽章不再被报（断言非空转）" \
+  "bash plans/doc-consistency.sh 2>&1" "徽章版本"
+fresh
+echo "[M231 bundle 形制（F483 机制侧：bundle 前缀 + 与生成物逐字节对等）]"
+check_rc "M231-a emit --target bundle 须给出 node_modules 前缀（baseUrl=profile 目录）" \
+  "node plans/preset-declare.mjs emit --target bundle | grep -c 'node_modules/@webees/dsh-codepunk-preset/skills/'" 0
+check_rc "M231-a2 默认 profile 目标仍是 .agent-presets 前缀（两目标不得混用）" \
+  "node plans/preset-declare.mjs emit | grep -c '\.\./\.\./\.agent-presets/dsh-codepunk/skills/'" 0
+check_rc "M231-b 非法 --target 须拒答 rc=2" \
+  "node plans/preset-declare.mjs emit --target nope" 2 "target"
+printf '# drift fixture\n' >> "$work/cur/cordis.patch.yml"
+# 注：make 失败退出码是 **2**（非 1）。
+check_rc "M231-c 生成物漂移 ⇒ make bundle 须失败并报「漂移」" "make bundle" 2 "漂移"
+fresh
+
+echo "[M232 emit 全量输出（F486：管道写满即静默截断，rc 仍 0）]"
+# 判据：命令替换捕获字节数须等于重定向字节数（变异前实测 65714 vs 71143）。
+check_rc "M232-a 命令替换捕获长度须等于重定向长度（防管道静默截断）" \
+  'a=$(node plans/preset-declare.mjs emit 2>/dev/null | wc -c | tr -d " "); b=$(node plans/preset-declare.mjs emit >"$work/emit-full.txt" 2>/dev/null; wc -c <"$work/emit-full.txt" | tr -d " "); [ "$a" = "$b" ]' 0
+check_contains "M232-b 截断点之后的行（hooks pluginRoot）须出现在捕获结果中" \
+  "node plans/preset-declare.mjs emit 2>&1" "new URL('../../.agent-presets/dsh-codepunk/', baseUrl)"
+fresh
+
 # [F416-顺序锚点] 源树密封判据 MUST 排在 MUTFAIL 门之前（见 D107 / M200）
 # F397：源树密封判据（全轮比对）——任一变异越界改动源树都在此显式失败，不得静默污染工作树。
 if ! seal_check; then
@@ -4218,16 +4246,12 @@ if ! seal_check; then
   exit 2
 fi
 
-# F394：终局 MUTFAIL 门（早退点之后的变异不得静默空转）——早退点在文件中部，其后新增的变异
-#   若 `mutate`/`mutate_gone` 失败只打印 ‼ 而退出码仍 0（实证：M185-a 的模式串 `**27 类**：编号` 在
-#   `grep -E` 下属非法重复算子 ⇒ 从未落地，却仍打印「✅ …」与「185/185 全捕获」）⇒ 必须在结论行之前再判一次。
-#   注：M186-b 的删除型变异 MUST 用「起止两正则」的地址范围（BSD sed 不支持 GNU 的 `addr,+N`：
-#   实测 `sed '/re/,+2d'` 在 macOS 上静默不删、计数仍为 2 ⇒ 该断言会假失败）。
+# F394：终局 MUTFAIL 门——变异落地失败只打 ‼ 而 rc 仍 0（实证 M185-a 模式串非法 ⇒ 从未落地仍报 185/185）。
+#   注：删除型变异 MUST 用「起止两正则」地址范围（BSD sed 无 `addr,+N`，静默不删 ⇒ 断言假失败）。
 if [ "$MUTFAIL" != 0 ]; then echo "✗ 自检失败：有变异未生效（自检脚本问题）" >&2; exit 2; fi
 
-# F374：结论行 MUST 据实报告**覆盖**（捕获/总数 + 跳过数）——被环境跳过的变异未被执行，
-#   不得与已验证的变异同列「全部捕获」（实证：设 `DSH_APP_ROOT` 时 7 项实跑、未设时同 7 项跳过，
-#   而旧文案两次都写「全部变异均被对应检查项捕获」；CI 未设该变量 ⇒ CI 恒跳过该族）。
+# F374：结论行 MUST 据实报覆盖（捕获/总数 + 跳过数）——跳过 ≠ 通过（实证：同一脚本设/未设
+#   `DSH_APP_ROOT` 时 7 项实跑 vs 跳过，旧文案两次都写「全部捕获」，而 CI 恒跳过该族）。
 TOTAL_MUT=$(grep -oE 'M[0-9]+' "$0" | sort -u | wc -l | tr -d ' ')
 if [ "$FAILED" = 0 ]; then coverage_line "$TOTAL_MUT" "$SKIPPED"; exit 0; fi
 echo "✗ 自检失败：存在「注入缺陷却未被对应检查项捕获」的守护——疑似空转，请排查" >&2

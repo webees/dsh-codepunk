@@ -52,7 +52,7 @@ RUN_TMP := $(ROOT)/tmp
 # 总库临时目录（各轮沙箱落点；clean 亦须清理此处，否则「以为已清而实际未清」）
 HUB_TMP := $(HUB_ROOT)/tmp
 
-.PHONY: help gates selftest battery write-scope compat mirror ps-validate clean
+.PHONY: help gates selftest battery write-scope compat mirror ps-validate bundle bundle-write clean
 
 help:
 	@printf '%s\n' 'dsh-codepunk 工程化入口 —— 用法: make <目标>'
@@ -63,6 +63,8 @@ help:
 	@printf '%s\n' '  write-scope  写盘纪律门（--repo . --tmp）'
 	@printf '%s\n' '  compat       组合 ↔ DSH 安装兼容核验（需 DSH_APP_ROOT 或 DSH_ASAR）'
 	@printf '%s\n' '  mirror       把 plans/*.sh 与 plans/*.py 安装到总库并逐文件 cmp -s 校验'
+	@printf '%s\n' '  bundle       核验 cordis.patch.yml 与声明源逐字节对等（bundle 形态；漂移即 rc=1）'
+	@printf '%s\n' '  bundle-write 由声明源重新生成 cordis.patch.yml（提交前用）'
 	@printf '%s\n' '  ps-validate  PowerShell 校验器依赖安装 + ps-validate.mjs 语法校验（CI 两作业共用配方）'
 	@printf '%s\n' '  clean        清理仓库临时目录与总库临时目录（tmp/；不动总库 tools/）'
 	@printf '%s\n' '' '例: make gates' '    make compat DSH_APP_ROOT=<解包后的 app 目录>'
@@ -107,6 +109,31 @@ compat:
 	fi; \
 	python3 plans/preset-compat.py "$(ROOT)"
 
+# ── bundle 声明块：cordis.patch.yml 必须与声明源逐字节对等 ───────────────────
+# 声明源是 `agent.cordis.yml` + `role-presets.cordis.yml` + `preset.yml`；生成器
+# `plans/preset-declare.mjs emit --target bundle` 是唯一权威（生成物含 node_modules/<包名>/ 前缀，
+# 因为 loader 的 baseUrl 是 profile 目录，见 docs/deployment.md §2）。
+bundle:
+	cd "$(ROOT)" || exit 2; \
+	command -v node >/dev/null 2>&1 || { printf '✗ 缺 node（preset-declare 依赖）\n' >&2; exit 2; }; \
+	mkdir -p "$(RUN_TMP)" || exit 2; \
+	gen="$(RUN_TMP)/cordis.patch.gen.yml"; \
+	node plans/preset-declare.mjs emit --target bundle > "$$gen" || { printf '✗ 生成失败（emit --target bundle）\n' >&2; exit 2; }; \
+	if cmp -s "$$gen" cordis.patch.yml; then \
+	  printf 'bundle: cordis.patch.yml 与声明源逐字节一致\n'; \
+	else \
+	  printf '✗ bundle: cordis.patch.yml 与声明源不一致（漂移）\n' >&2; \
+	  diff -u cordis.patch.yml "$$gen" | head -40 >&2; \
+	  printf '修法: make bundle-write 后复核并提交\n' >&2; \
+	  rm -f "$$gen"; exit 1; \
+	fi; \
+	rm -f "$$gen"
+
+bundle-write:
+	cd "$(ROOT)" || exit 2; \
+	command -v node >/dev/null 2>&1 || { printf '✗ 缺 node（preset-declare 依赖）\n' >&2; exit 2; }; \
+	node plans/preset-declare.mjs emit --target bundle > cordis.patch.yml || exit 2; \
+	printf 'bundle-write: 已由声明源重写 cordis.patch.yml（%s 行）\n' "$$(wc -l < cordis.patch.yml)"
 # ── 脚本镜像：plans/ 源副本 → 总库 scripts/（安装后逐文件比对）─────────────
 mirror:
 	cd "$(ROOT)" || exit 2; \

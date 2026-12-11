@@ -1,0 +1,38 @@
+{
+  "name": "@webees/dsh-codepunk-preset",
+  "version": "2.0.0",
+  "private": true,
+  "description": "dsh-codepunk agent preset as a DSH plugin bundle: one agent-preset declaration (persona + skill + subagent seat factory) delivered through the product's own bundle pipeline.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.1-rc.2 <0.4.0-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "cordis.patch.yml"
+    },
+    "engines": {
+      "dsh": ">=0.2.1-rc.2 <0.4.0-0"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.2-rc.5": "compatible"
+      }
+    }
+  },
+  "files": [
+    "cordis.patch.yml",
+    "agent.cordis.yml",
+    "role-presets.cordis.yml",
+    "preset.yml",
+    "skills/",
+    "plans/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@deepseek-ai/dsh-hooks-claude-code": "0.2.2-rc.5"
+  }
+}

@@ -23,7 +23,7 @@
 | 含上游代码吗？ | **不含**。仓库内无上游源码；`agent.cordis.yml` 中出现的是官方插件**包名与配置键**，属接口引用 |
 | 依赖上游什么？ | 官方机制：goal 自动续行、子代理、workflow、skill 装载、沙箱与审批、上下文压缩等（对照表见 `references/harness-alignment.md`） |
 | 上游稳定性 | DeepSeek Harness 为 developer preview，官方承诺 breaking changes；本仓已适配三项（注册表不再扫描预设目录、`app.asar` → 解包 `app/`、`dsh-workflow-worker-thread` 并入 `@deepseek-ai/dsh-workflow-ptc`） |
-| 版本口径 | **两套编号独立**：应用版本（`CFBundleShortVersionString`）与 CLI / 包版本（`dsh --version`）。核验前各自取值，勿互相推断 |
+| 版本口径 | **两套编号独立**：应用版本（`CFBundleShortVersionString`）与 CLI / 包版本（`dsh --version`）。核验前各自取值，勿互相推断；两值亦可一次读 `<DSH_APP_ROOT>/desktop-runtime.json` 的 `release.version` / `release.dshVersion` |
 | 许可证关系 | 上游许可不覆盖本仓内容，本仓 MIT 也不覆盖上游；两者互不派生 |
 
 升级后的兼容核验流程见 [deployment.md](deployment.md) §9 与 [maintenance.md](maintenance.md) §5。

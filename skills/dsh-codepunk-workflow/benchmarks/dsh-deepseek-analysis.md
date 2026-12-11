@@ -15,7 +15,7 @@
   2. GitHub API（`api.github.com`，匿名配额 60/h，实际剩余 51）—— 仓库/目录/releases 有效；**`issues` 与 `search/issues` 均返回空 `[]`**（见 §6）。
   3. GitHub Discussions HTML（`github.com/.../discussions`）—— 列表页有效。
   4. 官方 API 文档 `api-docs.deepseek.com`（`/guides/thinking_mode`、`/quick_start/pricing`）—— 有效（302→200）。
-  5. **本地源码**：`git clone --depth 1 https://github.com/deepseek-ai/deepseek-harness.git`（master @ 2026-08-25）到 `/tmp/dsh-repo` 后 grep/read —— 作为源码级一手事实源。注意：本地 DSH Desktop 的 `app.asar.unpacked` 是桌面外壳（anywhere-labs/deepseek-harness-desktop），**不是**主仓库，仅用于对照外壳组装，未作为组件事实源。
+  5. **本地源码**：`git clone --depth 1 https://github.com/deepseek-ai/deepseek-harness.git`（master @ 2026-08-25）到 `/tmp/dsh-repo` 后 grep/read —— 作为源码级一手事实源。注意：本地 DSH 的 `app.asar.unpacked` 是桌面外壳（anywhere-labs/deepseek-harness-desktop），**不是**主仓库，仅用于对照外壳组装，未作为组件事实源。
 - **来源清单（S1–S10）**，retrieved_at 均为 2026-08-25：
   - S1 [npm @deepseek-ai/dsh-llm-deepseek](https://www.npmjs.com/package/@deepseek-ai/dsh-llm-deepseek) （registry 直查）
   - S2 [npm @deepseek-ai/dsh-llm](https://www.npmjs.com/package/@deepseek-ai/dsh-llm)

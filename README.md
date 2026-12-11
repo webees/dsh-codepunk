@@ -3,7 +3,7 @@
 **运行于 DeepSeek Harness 的多智能体开发流程预设**——主会话担任工程主责并编排岗位子代理，把工程从需求推进到交付：**六阶段闭环、证据驱动、可审计、可恢复、持续进化**。
 
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-2.0.18-blue.svg)](skills/dsh-codepunk-workflow/references/harness-alignment.md)
+[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-2.0.24--next-blue.svg)](skills/dsh-codepunk-workflow/references/harness-alignment.md)
 [![Gates](https://img.shields.io/badge/quality%20gates-doc--consistency%20rc%3D0%20%C2%B7%20score%2016%2F16-brightgreen.svg)](plans/verify-battery.sh)
 [![Merge flow](https://img.shields.io/badge/merge%20flow-PR%20%2B%20merge%20commit%20%C2%B7%20no%20direct%20push-blueviolet.svg)](CONTRIBUTING.md)
 
@@ -54,7 +54,7 @@
 
 ## 快速开始
 
-前置：DeepSeek Harness（本仓实测应用版本 2.0.18，兼容核验见 [references/harness-alignment.md](skills/dsh-codepunk-workflow/references/harness-alignment.md)）；macOS 或 Linux 用 bash 工具链，Windows 用 pwsh（见「平台支持」）。
+前置：DeepSeek Harness（本仓实测应用版本 2.0.24-next、内核 `@deepseek-ai/dsh` 0.2.2-rc.5；取值出处见 `docs/deployment.md` §6，兼容核验见 [references/harness-alignment.md](skills/dsh-codepunk-workflow/references/harness-alignment.md)）；macOS 或 Linux 用 bash 工具链，Windows 用 pwsh（见「平台支持」）。
 
 **第一步：把预设源文件落位**（唯一权威副本；完整安装说明见 [docs/deployment.md](docs/deployment.md)）：
 
@@ -62,7 +62,10 @@
 mkdir -p "$HOME/.dsh/.agent-presets/dsh-codepunk" && cp -R agent.cordis.yml role-presets.cordis.yml preset.yml skills "$HOME/.dsh/.agent-presets/dsh-codepunk/"
 ```
 
-**第二步：生成 preset 声明并注入 profile patch**（DeepSeek Harness 自 0.1.7 起不再扫描 `~/.dsh/.agent-presets/<id>/`，必须以声明行注入，否则会话恢复时报 `Unknown agent preset: dsh-codepunk`）：
+**第二步：把预设装进 profile——bundle 为主、patch 注入为回退**（DeepSeek Harness 早已不再扫描 `~/.dsh/.agent-presets/<id>/`，两套机制都靠「声明行」注册，漏装会在恢复会话时报 `Unknown agent preset: dsh-codepunk`）：
+
+- 主路径（推荐）：本仓根 `package.json` 声明了 `dsh.bundle.patch: cordis.patch.yml`，`pnpm add`/插件管理安装本仓后，bundle 层按 `cordis.patch.yml` 自动装载 —— 无需手工改 profile。
+- 回退路径：bundle 不可用（包未发布、离线只用 checkout）时，用 `node plans/preset-declare.mjs apply` 把同一批声明行并入 profile 自己的 `cordis.patch.yml`。
 
 ```bash
 # 首次安装追加声明块（自动备份）；已安装过改用不带 --append 的 apply
@@ -152,9 +155,9 @@ flowchart LR
 | `plans/verify-battery.sh` | 完整验证电池（**11 项**独立验证，单命令复跑：评分 · 审计 · 泄露门三模式 · 格式卫生 · 物理杂散（`.gitignore` 明示忽略的运行产物 `tmp/`/`logs/`/`__pycache__` 等只列 `ℹ` 不判失败；被忽略的**未登记**顶层路径仍判失败） · 结构 · 脚本语法与健壮性 · DSH 兼容 · E2E 沙箱 · 检查器存活自检 · 文档声称一致性，另含目录树一致、PS 校验器提示、声明漂移三项子检）；被跳过的项（缺工具 / 缺环境变量 / `DSH_CODEPUNK_SKIP_SELFTEST=1` 递归防护）一律在结论行列明，**跳过 ≠ 通过** | 0=实检项全通过（跳过项在结论行列明）；1=存在失败项；2=无法进入预设根 |
 | `plans/preset-score.sh` | 16 指标评分（策略/质量/准确性/规范性/精简度 + 一致性/完整性/可执行性/可维护性/跨平台性/安全性/可发现性/语义保真/工程卫生/演进性/内容卫生），每项独立 100 分门槛 | 0=16 项全满分；1=存在未满分项；2=环境或用法错误 |
 | `plans/preset-audit.sh` | 5 组 rubric 审计（配置/手册/调研/文档/工具层；否决式计分：零失分即满分）；YAML 解析优先 ruby，无 ruby 时用 node+js-yaml（候选链查找、容忍 `!!js` 标签）；D3/E3 在 `git` 枚举为空时回退文件系统遍历（空枚举不得判满分） | 0=全项达标；1=存在失分项；2=预设根不存在 |
-| `plans/doc-consistency.sh` | 文档「声称 ↔ 实现」一致性核对（30 类：计数声称 · 阶段口径 · 工具存在性 · 退出码契约 · 编号可解析 · 章节引用 · 退出码实测 · 表格列数 · 制品生成器一致 · 外部输入变量记载等） | 0=一致；1=存在不一致；2=环境或用法错误 |
-| `plans/checker-self-test.sh` | 检查器存活自检（变异测试）：沙箱副本内注入 **226 项**已知缺陷，断言对应检查项必须报错——专治「守护空转」；**同一预设根上并发互斥**（预设根是可写共享资源：密封探针写入源树、沙箱由源根整树复制 ⇒ 并行自检互相污染、结论不可归因） | 0=通过（结论行据实报「捕获 N/M 项 + 跳过 K 项（跳过 ≠ 通过）」）；1=有守护未捕获；2=环境或自检问题（含：同一预设根上已有另一次自检在运行） |
-| `plans/preset-declare.mjs` | preset 声明块生成与校验（`emit` / `check` / `apply`；双源 `agent.cordis.yml` + `role-presets.cordis.yml` ↔ profile patch 内联副本语义比对） | 0=一致或成功；1=确认漂移；2=环境或参数错误 |
+| `plans/doc-consistency.sh` | 文档「声称 ↔ 实现」一致性核对（31 类：计数声称 · 阶段口径 · 工具存在性 · 退出码契约 · 编号可解析 · 章节引用 · 退出码实测 · 表格列数 · 制品生成器一致 · 外部输入变量记载等） | 0=一致；1=存在不一致；2=环境或用法错误 |
+| `plans/checker-self-test.sh` | 检查器存活自检（变异测试）：沙箱副本内注入 **229 项**已知缺陷，断言对应检查项必须报错——专治「守护空转」；**同一预设根上并发互斥**（预设根是可写共享资源：密封探针写入源树、沙箱由源根整树复制 ⇒ 并行自检互相污染、结论不可归因） | 0=通过（结论行据实报「捕获 N/M 项 + 跳过 K 项（跳过 ≠ 通过）」）；1=有守护未捕获；2=环境或自检问题（含：同一预设根上已有另一次自检在运行） |
+| `plans/preset-declare.mjs` | preset 声明块生成与校验（`emit` / `check` / `apply`；`--target profile\|bundle`——bundle 形态资源指 `node_modules/<包名>/` 并写预设根 `cordis.patch.yml`；双源 `agent.cordis.yml` + `role-presets.cordis.yml` ↔ 副本语义比对） | 0=一致或成功；1=确认漂移；2=环境或参数错误 |
 | `plans/preset-compat.py` | 组合与当前 DeepSeek Harness 安装的兼容核验（十项：插件包 · 配置键 · group/isolate · spawn 可达 · fork 边界 · persona · 联网边界 · 递归派遣 · 退役字段 · CLI 组合） | 0=兼容；1=存在不兼容项；2=无法定位 DSH 安装 |
 | `plans/evidence-verify.sh <evidence.yaml> <交付目录>` | 证据机械校验（防假通过门）：`task_id` · `command` · `exit_code=0` · `log_ref` 齐备且位于交付目录内（绝对路径与 `..`/符号链接逃逸判 FAIL）+ 证据 `id` 去重 + 时间序（`validated_at` 须晚于交付目录 mtime）；**交付目录必填**（缺参或目录不存在 ⇒ 2「无法核验 ≠ 通过」，不得误归因为「log_ref 文件不存在」） | 0=通过（verdict=PASS）；1=未过；2=用法或文件缺失（含缺交付目录） |
 | `plans/acceptance-verify.sh <acceptance.yaml> <交付方 task_id>` | 签收机械校验：`task_id` · `accepted_by[]` · `accepted_at` 齐备 + 签收独立性（自签一律不合规，**比较不区分大小写**；缺交付方 ⇒ 无法核验 ≠ 通过） | 0=合规；1=不合规；2=用法或文件缺失、或未提供交付方 |
@@ -244,6 +247,7 @@ plans/                              # 工具脚本源副本（运行期正式位
   env-guard.sh                      # 共享环境守卫（source 载入：locale 固定 + POSIX 拒答）
   fidelity-gate.py                  # 语义保护闸（快照与比对）
   git-merge-flow.sh                 # 特性分支流程助手（分支到合并提交）
+  host-baseline.json                # 宿主版本基线单一真值（README/docs 与 preset-compat 共用）
   github-setup.sh                   # GitHub 仓库治理幂等应用
   hook-write-scope.py               # 写盘护栏钩子（PreToolUse：deny/strict 两模式）
   preset-audit.sh                   # 5 组 rubric 质量审计
@@ -262,6 +266,8 @@ skills/
 .gitignore                          # 白名单式忽略（运行状态一律不入仓）
 .pre-commit-config.yaml
 agent.cordis.yml                    # 主组合：主会话工具 + 派遣条目 + realm
+cordis.patch.yml                     # bundle 加载面（由 plans/preset-declare.mjs emit --target bundle 生成，勿手改）
+package.json                         # bundle 清单：dsh.bundle.patch / dsh.engines.dsh / dsh.compatibility
 role-presets.cordis.yml             # 角色组合：12 个岗位的 persona / 工具面 / 隔离域
 CHANGELOG.md
 CODE_OF_CONDUCT.md

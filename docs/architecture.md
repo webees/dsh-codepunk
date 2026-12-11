@@ -10,7 +10,7 @@ dsh-codepunk 是 DeepSeek Harness 上的**多智能体开发流程预设**，由
 
 | 层 | 载体 | 职责 | 生效方式 |
 |---|---|---|---|
-| 用户预设（AGENT-PLANE 组合） | `agent.cordis.yml` + `role-presets.cordis.yml`（源，权威）+ profile patch 内联副本 | 主会话组合、12 个角色 Agent Preset、服务与隔离域 | 进程启动时读取；改动须**重启 DSH Desktop** 生效 |
+| 用户预设（AGENT-PLANE 组合） | `agent.cordis.yml` + `role-presets.cordis.yml`（源，权威）+ bundle patch 行（`dsh.bundle.patch` → `cordis.patch.yml`，主路径）+ profile patch 内联副本（回退） | 主会话组合、12 个角色 Agent Preset、服务与隔离域 | 进程启动时读取；改动须**重启 DSH NEXT** 生效 |
 | 技能（playbook） | `skills/dsh-codepunk-workflow/`（`SKILL.md` + `references/` + `benchmarks/`） | 流程正文（L0 常驻）、按需细则、调研档案 | 经组合内 `skill-filesystem` 装载，渐进披露；主会话开工前加载 |
 | 团队编排（六阶段闭环） | `SKILL.md` §2 + `references/stages.md`（P01–P17） | 组队、并行开发、交接、评分、再规划 | 由 goal 自动续行驱动，逐阶段推进 |
 
@@ -27,9 +27,9 @@ dsh-codepunk 是 DeepSeek Harness 上的**多智能体开发流程预设**，由
 | 表示 | 位置 | 角色 |
 |---|---|---|
 | 源 | `agent.cordis.yml` + `role-presets.cordis.yml` | 唯一权威，人工只改这里 |
-| 副本 | profile patch 内 `id: preset-dsh-codepunk` 声明的 `plugins:` 内联块 | 进程实读；由源生成，**勿手改** |
+| 副本 | bundle 的 `cordis.patch.yml`（`- insert:` 行，主路径）/ profile patch 内 `id: preset-dsh-codepunk` 声明的 `plugins:` 内联块（回退） | 进程实读；由源生成，**勿手改** |
 
-自 DSH 0.1.7 起 `dsh-agent-preset-registry` 不再扫描 `~/.dsh/.agent-presets/<id>/`，自定义预设必须以声明行注入 profile，否则会话恢复时报 `Unknown agent preset`。副本由 `plans/preset-declare.mjs` 的 `emit` / `apply` 生成、由 `check` 做语义比对（`customSkillDirs`、hooks 的 `configPath` 与 `pluginRoot` 的 `baseUrl` 基准差异自动归一）。生成、校验与安装步骤见 [deployment.md](deployment.md)。
+现行注册模型下 `dsh-agent-preset-registry` 不再扫描 `~/.dsh/.agent-presets/<id>/`（该旧目录已不被产品读取），自定义预设必须以声明装载：**主路径是 bundle**——`package.json` 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，内容为 `- insert:` 行，元素是 `@deepseek-ai/dsh-agent-preset` 的 config，经 `plugin_manager` 的 `install_bundle` 或 UI 的 Plugins > Add plugin 安装；bundle 不可用时回退 profile patch 内联副本（profile patch 层在 bundle 层之后应用）。两者都缺时报 `Unknown agent preset`。副本由 `plans/preset-declare.mjs` 的 `emit` / `apply` 生成、由 `check` 做语义比对（`customSkillDirs`、hooks 的 `configPath` 与 `pluginRoot` 的 `baseUrl` 基准差异自动归一）。生成、校验与安装步骤见 [deployment.md](deployment.md)。
 
 ## 2. 宿主机制依赖
 
@@ -56,8 +56,8 @@ dsh-codepunk 是 DeepSeek Harness 上的**多智能体开发流程预设**，由
 | `plans/preset-score.sh` | 16 指标评分（每项独立 100 分门槛） | 0 全满分 / 1 有失分 / 2 环境或用法错 |
 | `plans/preset-audit.sh` | 5 组 rubric 审计（配置 / 手册 / 调研 / 文档 / 工具层，否决式计分） | 0 全达标 / 1 有失分 / 2 预设根不存在 |
 | `plans/verify-battery.sh` | 完整验证电池（**11 项**：评分、审计、泄露门三模式、格式与卫生、物理杂散、结构、脚本语法与健壮性、DSH 兼容性、E2E 沙箱、检查器存活自检、文档声称一致性） | 0 全通过 / 1 有失败项 / 2 无法进入预设根 |
-| `plans/checker-self-test.sh` | **存活自检**：沙箱副本内注入 **226 项**已知缺陷（M1–M226），断言对应检查项必须报错 | 0 全部捕获 / 1 有未捕获 / 2 环境或自检问题 |
-| `plans/doc-consistency.sh` | 文档「声称 ↔ 实现」一致性 **30 类**（计数声称、阶段口径、编号与章节引用可解析、状态机自洽、日期形态、表格列数等） | 0 一致 / 1 有不一致 / 2 环境或用法错误 |
+| `plans/checker-self-test.sh` | **存活自检**：沙箱副本内注入 **229 项**已知缺陷（M1–M232），断言对应检查项必须报错 | 0 全部捕获 / 1 有未捕获 / 2 环境或自检问题 |
+| `plans/doc-consistency.sh` | 文档「声称 ↔ 实现」一致性 **31 类**（计数声称、阶段口径、编号与章节引用可解析、状态机自洽、日期形态、表格列数等） | 0 一致 / 1 有不一致 / 2 环境或用法错误 |
 | `plans/dsh-codepunk-leak-guard.sh` | 泄露防护门（`--staged` / `--tree` / `--history` / `--msg` / `--install-hook` / `--list`） | 0 通过 / 1 命中阻断 / 2 用法或环境错误 |
 | `plans/write-scope-check.sh` | 写盘纪律门 G1 仓库残留 / G2 主目录散落 / G3 临时目录残留；`--exempt-from` 读显式豁免清单；`--run-root` 核验运行根实况（残留 + 记账载体，D131） | 0 通过 / 1 发现越界或实况不合规 / 2 无法核验或用法错 |
 | `plans/evidence-verify.sh` · `plans/acceptance-verify.sh` | 证据机械校验（`verdict=PASS` 才算过）与签收结构 + 独立性校验（自签一律不合规，比较不区分大小写；**必须传入交付方 `task_id`**，否则 rc=2 不判通过） | 0 通过 / 1 未过 / 2 用法或文件缺失、或未提供交付方 |
