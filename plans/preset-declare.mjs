@@ -98,11 +98,13 @@ function parseArgs(argv) {
     const a = argv[i];
     // F366：全预设统一用法约定（`-h`/`--help` ⇒ 用法 + rc=0）；此前被当子命令 ⇒ rc=2。
     if (a === '-h' || a === '--help') {
-      console.log('用法：preset-declare.mjs <emit|check|apply> [--patch <profile-patch>] [--id <id>] '
-        + '[--order N] [--root <dir>] [--append]  （首次安装：apply --append）');
-      console.log('  emit  打印声明块（供 --patch 叠加或人工检视）');
-      console.log('  check 比对声明源与 profile patch 副本（一致 rc=0 / 漂移 rc=1 / 无法核验 rc=2）');
-      console.log('  apply 把声明块写入 profile patch（幂等；--append 用于首次安装）');
+      console.log('用法：preset-declare.mjs <emit|check|apply> [--target profile|bundle] [--patch <patch>] '
+        + '[--id <id>] [--order N] [--root <dir>] [--append]  （首次安装：apply --append）');
+      console.log('  emit  打印声明块（供 --patch 叠加或人工检视；重定向即生成 bundle patch）');
+      console.log('  check 比对声明源与副本（一致 rc=0 / 漂移 rc=1 / 无法核验 rc=2）');
+      console.log('  apply 把声明块写入副本（幂等；--append 用于首次安装）');
+      console.log('  --target profile=注入 profile patch（默认；资源经 ../../.agent-presets/<id>/ 回到预设目录）');
+      console.log('           bundle =生成 bundle patch（资源经 node_modules/<包名>/ 指向 profile 内已安装的自身）');
       console.log('退出码：0=一致或成功 · 1=存在漂移 · 2=用法错误或无法核验');
       process.exit(0);
     }
@@ -144,11 +146,39 @@ if (!Number.isSafeInteger(ORDER) || ORDER < 0) {
   die(`--order 取值非法：${JSON.stringify(args.order ?? 5)}（须为非负整数，例：5）——`
     + '非法 order 会被原样写进 profile 副本（NaN / 小数无意义）');
 }
+// F4xx：声明载体分两种形态（产品 2.0.24-next 实测）。
+//   profile 形态：把声明块注入 profile 的 cordis.patch.yml（旧路径，仍受支持）；
+//   bundle  形态：把同一份块写成预设根内的独立 patch 文件，由 `package.json` 的
+//                `dsh.bundle.patch` 指明——官方安装路径，产品按 bundle 清单装载。
+//   两种形态的 baseUrl 都是 **profile 目录**（loader 以 profile 的根 include 为基准），
+//   故 bundle 内资源只能经 `<profile>/node_modules/<包名>/…` 指回自己。
+const TARGET = args.target ?? 'profile';
+if (TARGET !== 'profile' && TARGET !== 'bundle') {
+  die(`--target 取值非法：${JSON.stringify(args.target)}（仅 profile | bundle）——`
+    + 'profile 注入 profile patch（资源路径回 ~/.dsh/.agent-presets/<id>/）；'
+    + 'bundle 生成 bundle patch（资源路径指 node_modules/<包名>/）');
+}
 const PRESET_ROOT = resolve(args.root ?? ROOT);
+/** bundle 目标下资源前缀用的包名，取自预设根 `package.json` 的 `name`（安装目录名即它）。 */
+let BUNDLE_PKG = '';
+if (TARGET === 'bundle') {
+  const manPath = join(PRESET_ROOT, 'package.json');
+  let man = null;
+  try {
+    man = JSON.parse(readFileSync(manPath, 'utf8'));
+  } catch {
+    die(`--target bundle 需要可解析的 ${manPath}` + '——bundle 安装后目录名取自 package.json 的 name，缺失即路径改写无依据');
+  }
+  const nm = typeof man?.name === 'string' ? man.name.trim() : '';
+  if (!nm) die(`${manPath} 缺 name` + '——bundle 形态无法推导 node_modules 下的安装目录名');
+  BUNDLE_PKG = nm;
+}
 const PATCH = resolve(
   args.patch ??
-    process.env.DSH_PROFILE_PATCH ??
-    join(homedir(), '.dsh', 'profiles', 'desktop', 'cordis.patch.yml'),
+    (TARGET === 'bundle'
+      ? join(PRESET_ROOT, 'cordis.patch.yml')
+      : process.env.DSH_PROFILE_PATCH ??
+        join(homedir(), '.dsh', 'profiles', 'desktop', 'cordis.patch.yml')),
 );
 const SOURCE = join(PRESET_ROOT, SOURCE_REL);
 const ROLE_SOURCE = join(PRESET_ROOT, ROLE_SOURCE_REL);
@@ -193,11 +223,14 @@ function roleHeaderLines() {
  * baseUrl = profile 目录，所有 `new URL(<预设内相对路径>, baseUrl)` 都必须回到预设目录，
  * 否则技能目录、hooks 配置与钩子根目录都会解析到 profile 下。
  */
+/** 内联/打包后，预设内相对路径要改写成的目标前缀（两种形态的 baseUrl 都是 profile 目录）。 */
+const INLINE_PREFIX = TARGET === 'bundle' ? `node_modules/${BUNDLE_PKG}/` : `../../.agent-presets/${ID}/`;
+
 function adaptSourceLine(line) {
   const rewrites = [
-    ["new URL('skills/', baseUrl)", `new URL('../../.agent-presets/${ID}/skills/', baseUrl)`],
-    ["new URL('plans/hooks/hooks.json', baseUrl)", `new URL('../../.agent-presets/${ID}/plans/hooks/hooks.json', baseUrl)`],
-    ["new URL('./', baseUrl)", `new URL('../../.agent-presets/${ID}/', baseUrl)`],
+    ["new URL('skills/', baseUrl)", `new URL('${INLINE_PREFIX}skills/', baseUrl)`],
+    ["new URL('plans/hooks/hooks.json', baseUrl)", `new URL('${INLINE_PREFIX}plans/hooks/hooks.json', baseUrl)`],
+    ["new URL('./', baseUrl)", `new URL('${INLINE_PREFIX}', baseUrl)`],
   ];
   for (const [from, to] of rewrites) {
     if (line.includes(from)) return line.replace(from, to);
@@ -211,8 +244,12 @@ function adaptLines(sourceLines) {
     const adapted = adaptSourceLine(line);
     if (adapted) {
       const pad = ' '.repeat(Math.max(0, line.length - line.trimStart().length));
-      body.push(`${pad}# 内联进 profile 后 baseUrl 指向 profile 目录，不再按预设目录解析；`);
-      body.push(`${pad}# 此路径回到 ~/.dsh 再指向预设自带资源（由 preset-declare.mjs 生成，勿手改）。`);
+      body.push(`${pad}# 内联/打包后 baseUrl 指向 profile 目录，不再按预设目录解析；`);
+      body.push(
+        TARGET === 'bundle'
+          ? `${pad}# 此路径经 profile 的 node_modules 指向 bundle 自带资源（由 preset-declare.mjs 生成，勿手改）。`
+          : `${pad}# 此路径回到 ~/.dsh 再指向预设自带资源（由 preset-declare.mjs 生成，勿手改）。`,
+      );
       body.push(adapted);
     } else {
       body.push(line);
@@ -233,8 +270,17 @@ function renderRoleBlock(roleLines) {
   ];
 }
 
+/**
+ * 预设元信息（`preset.yml`，此前是死文件）：产品注册表用 `config.name` / `config.description`
+ * 显示预设（缺失时 UI 退回 id 并显示 `No description.`，实测 dsh-client-ui-agent-preset）。
+ * 只取两个标量，值原样内联为普通标量。
+ */
+
 function renderBlock(sourceLines) {
   const body = adaptLines(sourceLines);
+  // 注：**不**把 preset.yml 的 name/description 注入声明块——`check` 按「源 ↔ 副本」
+  //   逐行对齐比对，块内多出两行即判漂移（实测 emit rc=2）。面板显示的描述由
+  //   bundle 的 package.json `description` 提供。
   return [
     ...headerLines(),
     '- insert:',
@@ -342,9 +388,10 @@ function normalizeCopyValue(value) {
   if (typeof value === 'string') {
     let s = value;
     // 预设根目录在源里是 `new URL('./', baseUrl)`；副本是回到预设根的目录 URL。
-    // 先还原这一形态，再统一去掉其余 `../../.agent-presets/<id>/` 前缀。
-    s = s.split(`new URL('../../.agent-presets/${ID}/', baseUrl)`).join("new URL('./', baseUrl)");
-    s = s.split(`../../.agent-presets/${ID}/`).join('');
+    // 先还原这一形态，再统一去掉其余前缀（profile 形态 `../../.agent-presets/<id>/`，
+    // bundle 形态 `node_modules/<包名>/`）。
+    s = s.split(`new URL('${INLINE_PREFIX}', baseUrl)`).join("new URL('./', baseUrl)");
+    s = s.split(INLINE_PREFIX).join('');
     return s;
   }
   if (Array.isArray(value)) return value.map(normalizeCopyValue);
@@ -573,11 +620,21 @@ const probeYaml = loadYaml();
 validateSources(roleLines, sourceLines, probeYaml);
 
 if (action === 'emit') {
-  // F362（实测）：`process.stdout.write(...)` 紧接 `process.exit(0)` 时，stdout 在**管道**
-  //   （`| cmd`、`$(...)`、子进程 capture）上是异步写，exit 立即终止进程 ⇒ 只写出管道缓冲
-  //   （实测恰 64 KiB）内的部分；截断产物仍是**合法 YAML** 且含声明 id，故下游会静默采用
-  //   半截声明（红证：`emit | wc -c` = 65536 vs 重定向 71493）。故改为同步写 fd 1。
-  writeSync(1, renderAll(roleLines, sourceLines).join('\n') + '\n');
+  // F486（实测，三次红证）：1) `process.stdout.write(...)` 紧接 `process.exit(0)` 会丢缓冲；
+  //   2) 单次 `writeSync(1, 大字符串)` 在管道写满时**静默截断**——实测
+  //   `out=$(node plans/preset-declare.mjs emit 2>&1)` 只得 65714 B（真实 71143 B），
+  //   截断产物仍是合法 YAML、末尾 hooks 的 `configPath`/`pluginRoot` 行丢失，rc 仍为 0；
+  //   3) `writeSync` 循环补齐但管道非阻塞时会抛
+  //   `Error: EAGAIN: resource temporarily unavailable, write`；
+  //   4) 改成 `stdout.write(…, cb)` + 回调内 exit 同样截断在 65536 B。
+  //   正解：先把 fd 1 置为**阻塞**（管道写满即等待读者），再同步循环补齐，最后退出。
+  try {
+    process.stdout._handle?.setBlocking?.(true);
+  } catch {
+    /* 非管道或私有 API 变更：退回同步写，截断风险由下方循环的返回值保证最小化 */
+  }
+  const buf = Buffer.from(renderAll(roleLines, sourceLines).join('\n') + '\n', 'utf8');
+  for (let off = 0; off < buf.length; ) off += writeSync(1, buf, off, buf.length - off);
   process.exit(0);
 }
 
@@ -723,7 +780,7 @@ if (action === 'apply') {
   }
   console.log(`  ✅ 已用源${mainSpan ? '重写' : '追加'}声明块：${ID}`);
   console.log(`     备份：${backup}`);
-  console.log('     生效：重启 DSH Desktop（声明在进程启动时读取）');
+  console.log('     生效：重启 DSH 应用（声明在进程启动时读取）');
   process.exit(0);
 }
 

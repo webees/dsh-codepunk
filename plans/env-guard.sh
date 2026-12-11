@@ -58,7 +58,7 @@ codepunk_need_root() {
   if [ -f "$1/skills/dsh-codepunk-workflow/SKILL.md" ] && [ -d "$1/plans" ]; then
     return 0
   fi
-  printf '✗ 根路径不是本预设仓库（缺 skills/dsh-codepunk-workflow/SKILL.md 或 plans/）: %s\n' "$1" >&2
+  printf '✗ 根路径不是本预设仓库（预设根不存在或不可读：缺 skills/dsh-codepunk-workflow/SKILL.md 或 plans/）: %s\n' "$1" >&2
   return 2
 }
 

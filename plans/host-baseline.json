@@ -1,0 +1,7 @@
+{
+  "app": "2.0.24-next",
+  "dsh": "0.2.2-rc.5",
+  "verified_at": "2026-12-12",
+  "source": "desktop-runtime.json（$DSH_APP_ROOT 下）+ package.json（$DSH_APP_ROOT/node_modules/@deepseek-ai/dsh）",
+  "note": "本仓对外声明的宿主基线。改此文件 MUST 同时改 README 徽章/前置行与 docs/deployment.md 实测基线行（doc-consistency 第 31 类硬判），且与真实宿主一致（preset-compat 检查 13 硬判）。"
+}

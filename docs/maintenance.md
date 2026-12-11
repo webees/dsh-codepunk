@@ -74,13 +74,13 @@
 
 ## 5. DSH 升级后的维护动作
 
-1. **取版本**：应用版本 `plutil -extract CFBundleShortVersionString raw "<DSH 应用包>/Contents/Info.plist"`；CLI / 包版本 `dsh --version`（两套编号互不推断）。
-2. **设环境变量**：`DSH_APP_ROOT`（解包 app 目录）/ `DSH_ASAR`（旧 asar 布局）/ `DSH_PROFILE_PATCH`（profile patch 路径）。本仓不硬编码任何平台路径。
+1. **取版本**：应用版本 `plutil -extract CFBundleShortVersionString raw "<DSH 应用包>/Contents/Info.plist"`；CLI / 包版本 `dsh --version`（两套编号互不推断）；亦可一次读 `$DSH_APP_ROOT/desktop-runtime.json` 的 `release.version` / `release.dshVersion`。
+2. **设环境变量**：`DSH_APP_ROOT`（解包 app 目录，检索与依赖发现都在此）/ `DSH_ASAR`（同目录 `app.asar`，仅作真源说明）/ `DSH_PROFILE_PATCH`（profile patch 路径）。本仓不硬编码任何平台路径。
 3. **兼容核验**：`python3 plans/preset-compat.py` 的十项检查须全通过（插件包 / 配置键 / 隔离 / spawn 可达 / fork / persona / 联网 / 递归 / 退役字段 / CLI 组合）。
 4. **验声明漂移**：`node plans/preset-declare.mjs check`；漂移即 `apply` 重写副本。
 5. **跑电池**：`bash plans/verify-battery.sh`，重点看 DSH 兼容性与结构项。
 6. **对照变更表**：`references/harness-alignment.md`（已适配项与两套布局）；机制级变更对照 `benchmarks/deepseek-harness-study.md` 对齐表。
-7. **重启生效**：插件配置在进程启动时读取，改配置后须重启 DSH Desktop（新开对话不重读）。
+7. **重启生效**：插件配置在进程启动时读取，改配置后须重启 DSH NEXT（新开对话不重读）。
 
 ## 6. 知识库与记忆维护
 

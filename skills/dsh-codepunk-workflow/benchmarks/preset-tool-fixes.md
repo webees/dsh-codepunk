@@ -68,7 +68,7 @@
 - **刻意不改（历史事实）**：`provider: codex` / `claude-code` 等外部 CLI 后端（`enableRunInBackground: false`）——
   它们不是 harness 内常驻会话，改 backgroundMode 既无意义也可能破坏后端语义。
 - 历史生效条件：`backgroundMode` / `agentOptions` 均在旧构建的插件注册期解析 →
-  **新开一次对话**即生效；改 `settings.yaml`（模型 / retryPolicy）才需重启 DSH Desktop。
+  **新开一次对话**即生效；改 `settings.yaml`（模型 / retryPolicy）才需重启 DSH NEXT。
 
 ## F-004 · 「删 agentOptions 即继承主模型」被旧构建实测否证（历史）
 

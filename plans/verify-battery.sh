@@ -12,8 +12,8 @@ case "${1:-}" in
   -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 ROOT="${1:-${EG_ROOT:-}}"
-cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT"; exit 2; }
 codepunk_need_root "$ROOT" || exit 2
+cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT"; exit 2; }
 
 F=0
 p() { printf '  %s %s\n' "$1" "$2"; }
@@ -203,7 +203,7 @@ fi
 
 # 8) DSH 兼容性（十项：插件包存在 / 配置键被接受 / group 隔离形态 / spawn 角色可达 /
 #    fork 边界 / 角色 persona / 联网边界 / 递归派遣 / 退役字段 / CLI 组合）
-# DSH 0.1.7 起不再打包 app.asar，改为解包 app/ 目录；两种布局都支持，
+# 解包布局分界为应用 2.0.12（此前为纯 app.asar，此后含解包 app/ 目录）；两种布局都支持，
 # 位置一律由环境变量给出（不硬编码任何平台路径）。核验细节见 preset-compat.py。
 APPROOT="${DSH_APP_ROOT:-}"
 ASAR="${DSH_ASAR:-}"

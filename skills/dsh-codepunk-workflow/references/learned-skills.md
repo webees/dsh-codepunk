@@ -84,7 +84,7 @@
 | `benchmarks/agent-prompt-practice.md` | Agent 系统提示词精简工程实践（D074 延伸调研） |
 | `benchmarks/prompt-compression-academic.md` | 提示词压缩学术方法与工具（D074 延伸调研） |
 | `benchmarks/loop-incident-inventory.md` | 本 run 的 61 条自纠记录归类出的 10 条循环模式（R16 阈值的实测依据） |
-| `benchmarks/dsh-latest-features.md` | DSH 2.0.17 最新特性调研（hooks 写盘护栏、cordis inspect、CLI 组合门；D095 来源） |
+| `benchmarks/dsh-latest-features.md` | DSH 版本快照与预设作者配置面调研（2.0.17 时点快照，当前基线见该篇文首；hooks 写盘护栏、cordis inspect、CLI 组合门；D095 来源） |
 | `benchmarks/anti-loop-research.md` | 反思考循环机制调研（22 机制 / 36 一手来源；R16 思考循环熔断阈值的依据） |
 
 ## 应用原则（铁律）
