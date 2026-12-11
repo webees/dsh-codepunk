@@ -20,8 +20,8 @@ case "${1:-}" in
   -h|--help) codepunk_usage 28 ;;
 esac
 ROOT="${1:-${EG_ROOT:-}}"
-cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT"; exit 2; }   # 2 = 环境/用法错误（与全仓约定一致）
 codepunk_need_root "$ROOT" || exit 2
+cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT"; exit 2; }   # 2 = 环境/用法错误（与全仓约定一致）
 
 
 # ---- 评分累计器（16 项独立变量） ----

@@ -28,6 +28,8 @@
 
 
 ### 修复
+- **空根判据依赖 shell 版本（F488，低）**：四门禁把 `cd "$ROOT"` 排在根校验之前，而 `cd ""` 在 bash 3.2（macOS）返回 0、bash 5（CI）返回 1 ⇒ `EG_ROOT` 缺失时同一缺陷在两侧报**不同原因**（CI 报「预设根不存在: 」、macOS 报「根路径不是本预设仓库」），CI 存活自检因此单点判红。修法：`codepunk_need_root` 前移，且其提示同时含「根路径不是本预设仓库」与「预设根不存在」两个可检索短语（第 17 类退出码探针仍命中）。
+- **`make bundle` 在仓库内建临时目录（F489，低）**：比对用生成物写在 `$(ROOT)/tmp/`，被 `write-scope-check` 的 G1 判为「仓库残留」⇒ CI 门禁回归变红；改用 `mktemp -d` + `trap` 清理，仓库零残留。
 - **`plans/preset-compat.py` 的安装真实性判据只看 `package.json` 的 `dsh` 键**：本仓新增的 bundle 清单同样含 `dsh.bundle.patch` ⇒ 以预设目录冒充安装根时旧判据放行、随后以 rc=1 报「不兼容」（把「无法核验」误报成「不兼容」）。现要求**同时**满足「dsh 键」与「根下存在 `node_modules/@deepseek-ai/dsh`」，并加存活变异 M128-b。
 - **`emit` 在管道捕获下静默截断**：单次 `writeSync(1, …)` 只写出管道缓冲（实测 `out=$(node … emit)` 得 65714 B / 真实 71143 B），截断产物仍是合法 YAML 且丢掉末尾 hooks 的 `configPath`/`pluginRoot` 行、rc 仍为 0；改为「fd 1 置阻塞 + 循环补齐」后一致，并加存活变异 M232（两断言，长度对等 + 截断点之后的行走查）。
 - **运行根写域门要求记账型声明文件 ⇒ 合规实况被判「无法核验」（F482）**：D131 移除记账机制后运行根不再有 `README.md`，而 `plans/write-scope-check.sh --run-root` 仍要求其中含 `write_scope:` 登记段（5 键 + `cleanup_status` 取值）⇒ 门在**合规实况**上打「运行根缺 README.md」并 rc=2（交接门/合并门的前置读数形同空转）。修法：`--run-root` 改为**运行根实况核验**——判据 h（含子目录不得留备份/临时/编译缓存命名物）＋**新判据 j**（不得留记账载体：`ledger*.md` / `agents.yaml` / `findings` / `progress` / `patrol*.yaml`）＋顶层实况 INFO；缺 `find` ⇒ rc=2，命中 ⇒ rc=1 并报计数与前 6 条；`--exempt-from` 同时改为**显式清单文件**（每行一项，`#` 注释），不再从运行根登记段解析。实证：修前 `pm-write-scope.txt`（rc=2「缺 README.md」）、修后 `m173-c.txt`（残留 + 记账载体双命中 rc=1）与 `m229-*.txt`（合规实况 rc=0 / 载体点名 / 削弱后不再报）。

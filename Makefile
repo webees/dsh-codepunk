@@ -113,11 +113,14 @@ compat:
 # 声明源是 `agent.cordis.yml` + `role-presets.cordis.yml` + `preset.yml`；生成器
 # `plans/preset-declare.mjs emit --target bundle` 是唯一权威（生成物含 node_modules/<包名>/ 前缀，
 # 因为 loader 的 baseUrl 是 profile 目录，见 docs/deployment.md §2）。
+# 比对用临时文件 MUST 落系统临时目录（mktemp -d + trap 清理）：仓库内建 tmp/ 会被
+#   write-scope-check 的 G1 判为「仓库残留」，使 CI 门禁回归变红（实测）。
 bundle:
 	cd "$(ROOT)" || exit 2; \
 	command -v node >/dev/null 2>&1 || { printf '✗ 缺 node（preset-declare 依赖）\n' >&2; exit 2; }; \
-	mkdir -p "$(RUN_TMP)" || exit 2; \
-	gen="$(RUN_TMP)/cordis.patch.gen.yml"; \
+	td=$$(mktemp -d "$${TMPDIR:-/tmp}/dsh-codepunk-bundle.XXXXXX") || exit 2; \
+	trap 'rm -rf "$$td"' EXIT INT TERM; \
+	gen="$$td/cordis.patch.gen.yml"; \
 	node plans/preset-declare.mjs emit --target bundle > "$$gen" || { printf '✗ 生成失败（emit --target bundle）\n' >&2; exit 2; }; \
 	if cmp -s "$$gen" cordis.patch.yml; then \
 	  printf 'bundle: cordis.patch.yml 与声明源逐字节一致\n'; \
@@ -125,9 +128,8 @@ bundle:
 	  printf '✗ bundle: cordis.patch.yml 与声明源不一致（漂移）\n' >&2; \
 	  diff -u cordis.patch.yml "$$gen" | head -40 >&2; \
 	  printf '修法: make bundle-write 后复核并提交\n' >&2; \
-	  rm -f "$$gen"; exit 1; \
-	fi; \
-	rm -f "$$gen"
+	  exit 1; \
+	fi
 
 bundle-write:
 	cd "$(ROOT)" || exit 2; \

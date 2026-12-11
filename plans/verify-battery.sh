@@ -12,8 +12,8 @@ case "${1:-}" in
   -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 ROOT="${1:-${EG_ROOT:-}}"
-cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT"; exit 2; }
 codepunk_need_root "$ROOT" || exit 2
+cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT"; exit 2; }
 
 F=0
 p() { printf '  %s %s\n' "$1" "$2"; }

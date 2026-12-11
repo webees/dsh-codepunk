@@ -91,8 +91,8 @@ case "${1:-}" in
   -h|--help) codepunk_usage 28 ;;
 esac
 ROOT="${1:-${EG_ROOT:-}}"
-cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT" >&2; exit 2; }
 codepunk_need_root "$ROOT" || exit 2
+cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT" >&2; exit 2; }
 
 # F253：python3 不可用时，下游未加守卫的判定点（11 处：123/143/152/199/230/572/607/637/830/866/888）
 #   会以**空值**参与比较 ⇒ 输出**虚假不一致**（例：凭空报「阶段口径不一」「文档未声明计数」），

@@ -12,7 +12,7 @@
 # 失败）与工具型（link index 坏注册表）。
 #
 # 用法: checker-self-test.sh [预设根] [--coverage-echo（仅打印结论行，测试钩子）| --lock-echo（取得并发锁后立即退出，测试钩子）]
-# 退出码: 0=通过（结论行据实报「捕获 N/M 项 + 跳过 K 项（跳过 ≠ 通过）」）；1=存在未被捕获的变异（守护失效或空转）；2=环境或自检问题（含：同一预设根上已有另一次自检在运行——并发自检会互相污染 ⇒ 见下方并发互斥块）；3=夹具锚点缺失（仅出现在**夹具子进程**的返回值上：M47/M212 的派生锚未命中时以 rc=3 表示「夹具无法落地」，由 MUTFAIL 门转为 1 —— 见 D120）
+# 退出码: 0=通过（结论行据实报「捕获 N/M 项 + 跳过 K 项（跳过 ≠ 通过）」）；1=存在未被捕获的变异（守护失效或空转）；2=环境或自检问题（含并发自检互斥，见下方锁块）；3=夹具锚点缺失（仅出现在**夹具子进程**的返回值上：M47/M212 的派生锚未命中时以 rc=3 表示「夹具无法落地」，由 MUTFAIL 门转为 1 —— 见 D120）
 # 环境变量: DSH_CODEPUNK_ECHO_TOTAL / DSH_CODEPUNK_ECHO_SKIPPED（配合 `--coverage-echo` 注入结论行计数，
 #   供永久变异 M171 秒级断言）· DSH_CODEPUNK_SKIP_SELFTEST=1（递归防护：已在自检上下文内时立即退出）
 # ======
@@ -842,9 +842,12 @@ python3 - "$work/cur/plans/verify-battery.sh" <<'PYEOF'
 import sys
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
-old = 'cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT"; exit 2; }'
-assert old in s, 'M123 变异目标串未找到'
-open(p, 'w', encoding='utf-8').write(s.replace(old, 'cd "$ROOT" 2>/dev/null || exit 2'))
+# F488：坏根提示有两个来源（前移的 need_root + cd 兜底 echo）⇒ 须同时削弱才落地。
+old_lib = 'codepunk_need_root "$ROOT" || exit 2'
+old_cd = 'cd "$ROOT" 2>/dev/null || { echo "✗ 预设根不存在: $ROOT"; exit 2; }'
+assert old_lib in s and old_cd in s, 'M123 变异目标串未找到'
+s = s.replace(old_cd, 'cd "$ROOT" 2>/dev/null || exit 2').replace(old_lib, ': # M123 weakened')
+open(p, 'w', encoding='utf-8').write(s)
 PYEOF
 check_rc "M123 battery 坏根缺提示 → class 20 须失败（非恒真通过）" "bash plans/doc-consistency.sh 2>&1" 1 "缺友好提示"
 
@@ -1666,8 +1669,7 @@ fresh
 mkdir -p "$work/cur/node_modules/@deepseek-ai/fake-pkg/lib" && printf 'export const x = 1;\n' > "$work/cur/node_modules/@deepseek-ai/fake-pkg/lib/index.js"
 check_rc "M128 伪造根（无 dsh 产品标记）→ compat rc 2 且报「无法核验安装真实性」" \
   "DSH_APP_ROOT=\"$work/cur\" python3 plans/preset-compat.py ." 2 "无法核验安装真实性"
-# F487：预设自身 package.json 也带 `dsh` 键（bundle 清单）⇒ 仅判该键会把预设目录当安装根。
-#   加「根下存在 node_modules/@deepseek-ai/dsh」后，同一夹具改为走定位层拒答（消息含「缺 dsh 产品标记」）。
+# F487：预设自身 package.json 也带 `dsh` 键 ⇒ 须并判内核包在场。
 fresh   # 干净的预设副本（有 dsh 键、无 node_modules）——不得被当成安装根
 check_rc "M128-b 预设目录冒充安装根（有 dsh 键、无内核包）⇒ 须 rc=2 拒答" \
   "DSH_APP_ROOT=\"$work/cur\" python3 plans/preset-compat.py . | grep -c '缺 dsh 产品标记'" 0
