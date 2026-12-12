@@ -156,7 +156,7 @@ flowchart LR
 | `plans/preset-score.sh` | 16 指标评分（策略/质量/准确性/规范性/精简度 + 一致性/完整性/可执行性/可维护性/跨平台性/安全性/可发现性/语义保真/工程卫生/演进性/内容卫生），每项独立 100 分门槛 | 0=16 项全满分；1=存在未满分项；2=环境或用法错误 |
 | `plans/preset-audit.sh` | 5 组 rubric 审计（配置/手册/调研/文档/工具层；否决式计分：零失分即满分）；YAML 解析优先 ruby，无 ruby 时用 node+js-yaml（候选链查找、容忍 `!!js` 标签）；D3/E3 在 `git` 枚举为空时回退文件系统遍历（空枚举不得判满分） | 0=全项达标；1=存在失分项；2=预设根不存在 |
 | `plans/doc-consistency.sh` | 文档「声称 ↔ 实现」一致性核对（31 类：计数声称 · 阶段口径 · 工具存在性 · 退出码契约 · 编号可解析 · 章节引用 · 退出码实测 · 表格列数 · 制品生成器一致 · 外部输入变量记载等） | 0=一致；1=存在不一致；2=环境或用法错误 |
-| `plans/checker-self-test.sh` | 检查器存活自检（变异测试）：沙箱副本内注入 **229 项**已知缺陷，断言对应检查项必须报错——专治「守护空转」；**同一预设根上并发互斥**（预设根是可写共享资源：密封探针写入源树、沙箱由源根整树复制 ⇒ 并行自检互相污染、结论不可归因） | 0=通过（结论行据实报「捕获 N/M 项 + 跳过 K 项（跳过 ≠ 通过）」）；1=有守护未捕获；2=环境或自检问题（含：同一预设根上已有另一次自检在运行） |
+| `plans/checker-self-test.sh` | 检查器存活自检（变异测试）：沙箱副本内注入 **230 项**已知缺陷，断言对应检查项必须报错——专治「守护空转」；**同一预设根上并发互斥**（预设根是可写共享资源：密封探针写入源树、沙箱由源根整树复制 ⇒ 并行自检互相污染、结论不可归因） | 0=通过（结论行据实报「捕获 N/M 项 + 跳过 K 项（跳过 ≠ 通过）」）；1=有守护未捕获；2=环境或自检问题（含：同一预设根上已有另一次自检在运行） |
 | `plans/preset-declare.mjs` | preset 声明块生成与校验（`emit` / `check` / `apply`；`--target profile\|bundle`——bundle 形态资源指 `node_modules/<包名>/` 并写预设根 `cordis.patch.yml`；双源 `agent.cordis.yml` + `role-presets.cordis.yml` ↔ 副本语义比对） | 0=一致或成功；1=确认漂移；2=环境或参数错误 |
 | `plans/preset-compat.py` | 组合与当前 DeepSeek Harness 安装的兼容核验（十项：插件包 · 配置键 · group/isolate · spawn 可达 · fork 边界 · persona · 联网边界 · 递归派遣 · 退役字段 · CLI 组合） | 0=兼容；1=存在不兼容项；2=无法定位 DSH 安装 |
 | `plans/evidence-verify.sh <evidence.yaml> <交付目录>` | 证据机械校验（防假通过门）：`task_id` · `command` · `exit_code=0` · `log_ref` 齐备且位于交付目录内（绝对路径与 `..`/符号链接逃逸判 FAIL）+ 证据 `id` 去重 + 时间序（`validated_at` 须晚于交付目录 mtime）；**交付目录必填**（缺参或目录不存在 ⇒ 2「无法核验 ≠ 通过」，不得误归因为「log_ref 文件不存在」） | 0=通过（verdict=PASS）；1=未过；2=用法或文件缺失（含缺交付目录） |
@@ -333,4 +333,4 @@ SUPPORT.md
 4. **编号可解析**：内部编号一律以 `skills/dsh-codepunk-workflow/references/standard.md` 为唯一释义，禁止引入该文件之外的编号引用。
 5. **文件归宿**：预设自身的资料（开源基准、流程改进）存 `skills/dsh-codepunk-workflow/benchmarks/`，绝不写入任何工程目录；各 run 的 `research/briefs/` 只放该工程业务调研。接收子代理产出时复核归属域与实际落位一致。
 6. **官方版本漂移监控**：DeepSeek Harness 仍是开发者预览，机制变更对照 `references/harness-alignment.md` 的对齐表执行。
-7. **新增插件行的路径解析**：一律用 `!!js` + `baseUrl`（预设根）解析相对路径，照 `skill-filesystem` 的写法；钩子/声明类条目改动后须**重启 DSH Desktop** 生效（声明与钩子配置均在进程启动时读取）。
+7. **新增插件行的路径解析**：一律用 `!!js` + `baseUrl`（预设根）解析相对路径，照 `skill-filesystem` 的写法；钩子/声明类条目改动后须**重启宿主应用**生效（声明与钩子配置均在进程启动时读取）。
