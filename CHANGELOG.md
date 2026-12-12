@@ -28,6 +28,7 @@
 
 
 ### 修复
+- **M233 在无安装面环境冒充断言失败（F493，low，CI 捕获）**：PR #77 首跑「存活自检」红——CI 不设 `DSH_APP_ROOT`，`preset-compat` 按契约 rc=2，而 M233-a/b 被写成无条件断言 ⇒ 环境缺口被当成守护空转。现与 M183 同口径：能定位产品安装面（`$DSH_APP_ROOT/node_modules/@deepseek-ai/dsh`）才实跑，否则 `skip` 计入覆盖行（跳过 ≠ 通过）。
 - **自检的根参数相对化即假红（F492，low）**：`plans/checker-self-test.sh` 把根参数原样传给 M206 系列（`DSH_CODEPUNK_REPO="$SRC"`），而相对根（如 `bash plans/checker-self-test.sh .`）会在沙箱 cwd 内被解析成**沙箱自身** ⇒ 「削弱后不再捕获」的反向断言得 rc=1、整轮自检报「疑似空转」（实测：同一树以 `.` 调用 229 项时 M206-b 失败，无参调用 230/230 全过）。现根一律 `cd` 后取 `pwd -P` 绝对化（与 hub 侧脚本口径一致）。
 - **重启指令指向已不存在的产品名（F491，low）**：`agent.cordis.yml:434` 及其生成的 `cordis.patch.yml:933`、`README.md:336`、`CONTRIBUTING.md:43` 都写「改动后须**重启 DSH Desktop** 生效」，而当前宿主是 **DSH NEXT（2.0.24-next）**，`DSH Desktop.app` 已不存在 ⇒ 按文档操作会去启一个不存在的应用。现统一改为产品中立的「重启宿主应用」（生成物由 `preset-declare.mjs emit --target bundle` 重新产出一致）。历史条目中的旧名保留为事实记录，不改写。
 - **钩子桥被当作产品内置包（F490，低）**：`@deepseek-ai/dsh-hooks-claude-code` 不随 2.0.24-next 包体提供（产品仅带 `dsh-hook-protocol`/`dsh-webhook`），旧判据把它与内置包同等对待 ⇒ 干净机器上 `preset-compat` rc=1「缺包」，而作者机因 profile 残留该包恰好通过（假绿）。修法：`plans/host-baseline.json` 增 `optionalPlugins`，第 1 项对可选缺失只报 `ℹ`（含安装命令），第 11 项跳过其子路径解析；`docs/deployment.md` 与 `references/file-hygiene.md` §八 写明安装前提。

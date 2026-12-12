@@ -2402,10 +2402,10 @@ else
   echo "  ℹ M167 跳过（缺 node 或 python3）——跳过 ≠ 通过"
 fi
 
-# ── M168：钩子配置（产品启动时经 `configPath` 读取）须有门禁守护（F368）──────────────
+# ── M168：钩子配置（产品启动时经 `configPath` 读取）须有门禁守护（F368）──
 # 守护点：`doc-consistency.sh` 第 7 类子项「钩子配置完整性」。
-#   实测（加守护前）：截断 hooks.json 或改坏命令路径，五个门禁全绿且零处提到 hooks ⇒ 拦截层
-#   静默消失（产品侧只有一条 `logger.warn(… no hooks registered)`）。断言 MUST 排在 `fresh` 之前。
+#   实测（加守护前）：截断 hooks.json 或改坏命令路径，五个门禁全绿 ⇒ 拦截层静默消失（产品侧
+#   只有一条 warn）。断言 MUST 排在 `fresh` 之前。
 if codepunk_have python3; then
   fresh
   check_rc "M168-a 基线：钩子配置完整（rc=0）" "bash plans/doc-consistency.sh" 0 "钩子配置完整"
@@ -2836,11 +2836,10 @@ check_rc "M192-c 退化为只扫顶层后同夹具须复现假通过（证明递
 rm -rf "$m192_dir/sub"
 fresh
 
-# ── M193：解析依赖缺失时门禁 MUST 显式失败（F405）──────────────────────────────
+# ── M193：解析依赖缺失时门禁 MUST 显式失败（F405）──
 #   机理：禁词归一管道在缺 awk 时得空串 ⇒ 25 条禁词被静默归零，门仍打印「通过（禁词 0 条）」。
-#   断言：a) 完好版 + 无 awk 的 PATH ⇒ rc=2 含「缺少必需工具 awk」；
-#        b) 仅删预检、保留不变量 ⇒ rc=2 含「归一管道失效」（两层守护各自非空转）；
-#        c) 两层都删 ⇒ 复现假绿 rc=0 含「禁词 0 条」（证明守护确为唯一拦截者）。
+#   断言：a) 无 awk ⇒ rc=2「缺少必需工具 awk」；b) 仅删预检 ⇒ rc=2「归一管道失效」；
+#        c) 两层都删 ⇒ 复现假绿 rc=0「禁词 0 条」（守护确为唯一拦截者）。
 mkdir -p "$work/bin-noawk"
 for _t in bash sh git grep sed sort uniq wc tr head tail cut cat locale mktemp stat basename dirname python3 rm; do
   _p="$(command -v "$_t" 2>/dev/null)" || continue
@@ -2876,7 +2875,7 @@ fi
 fresh
 
 
-# ── M194：文档路径引用域与扩展名（F408）──────────────────────────────────────────
+# ── M194：文档路径引用域与扩展名（F408）──
 #   机理：第 4 类原扫描域漏根级文档，扩展名集只有 `sh|py|mjs` ⇒ `.cjs` 引用不被识别、
 #   假引用长期零守护（红证见运行根 `logs/r647/f408-red.txt`）。
 #   断言：a) 根级 md 注入不存在的 `.cjs` 引用 ⇒ rc=1 且点名；b) 移除后 rc=0；
@@ -4223,6 +4222,9 @@ check_rc "M231-c 生成物漂移 ⇒ make bundle 须失败并报「漂移」" "m
 fresh
 
 echo "[M233 可选外部插件缺省关闭，不得判为不兼容（F490）]"
+# CI 无产品安装面（不设 DSH_APP_ROOT）⇒ compat 按契约 rc=2；本变异只在能定位安装面时实跑，
+# 否则显式跳过（跳过 ≠ 通过，计入覆盖行），避免「环境缺口冒充断言失败」（实证：PR #77 首跑红）。
+if [ -n "${DSH_APP_ROOT:-}" ] && [ -d "${DSH_APP_ROOT:-}/node_modules/@deepseek-ai/dsh" ]; then
 fresh
 m233_home="$work/m233-home"; mkdir -p "$m233_home"
 # 干净 HOME：无 profile 残留 ⇒ 可选桥缺失只报 ℹ（不判失败）
@@ -4239,6 +4241,9 @@ print('OPTIONAL_CLEARED')
 PYEOF4
 check_rc "M233-b 清空可选清单 ⇒ 同一夹具须判「缺包」（断言非空转）" \
   "bash -c 'HOME=\"$m233_home\" DSH_APP_ROOT=\"${DSH_APP_ROOT:-}\" python3 plans/preset-compat.py .'" 1 "缺包"
+else
+  skip "M233 跳过（未设 DSH_APP_ROOT 或该根缺 dsh 产品标记 ⇒ 无法定位产品安装面）"
+fi
 
 echo "[M232 emit 全量输出（F486：管道写满即静默截断，rc 仍 0）]"
 # 判据：命令替换捕获字节数须等于重定向字节数（变异前实测 65714 vs 71143）。
