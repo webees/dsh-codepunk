@@ -153,7 +153,7 @@
 
 方案乙（可选加固：部署平面）。在部署环境设 `DSH_PERMISSION_MODE=workspace-write`，使 bundle 层默认值也不再是宽值（依据 `PKG/dsh-base/cordis.patch.yml:246-247`）。
 
-方案丙（可选，彻底禁用写盘工具：宿主侧工具闸门；**轮次 628 起本预设已声明**，见 §八）。在 profile 追加 `hooks-claude-code` 行并配 `hooks.json` 中对 `Write`/`Edit`/`Bash` 的 `PreToolUse` command 钩子，退出码 2 即阻断该次调用（挂载点 `PKG/dsh-hooks-claude-code/lib/index.js:248-257`（该包不在产品包体内，`PKG` 路径仅在其由部署方安装后成立）（该包不在产品包体内，`PKG` 路径仅在其由部署方安装后成立），拒绝文案 `Error: blocked by PreToolUse hook`，能力自述 `PKG/dsh-hooks-claude-code/README.zh.md:60,157`）。限制：随附所有 bundle 组合均未挂载钩子桥（全树 grep 无命中），且只运行 command 钩子（`http`/`mcp_tool`/`prompt`/`agent` handler 被跳过并告警，`PKG/dsh-hook-protocol/README.zh.md`）。片段全文见调研文件 §三 方案乙。
+方案丙（可选，彻底禁用写盘工具：宿主侧工具闸门；**轮次 628 起本预设已声明**，见 §八）。在 profile 追加 `hooks-claude-code` 行并配 `hooks.json` 中对 `Write`/`Edit`/`Bash` 的 `PreToolUse` command 钩子，退出码 2 即阻断该次调用（挂载点 `PKG/dsh-hooks-claude-code/lib/index.js:248-257`（该包不在产品包体内，`PKG` 路径仅在其由部署方安装后成立），拒绝文案 `Error: blocked by PreToolUse hook`，能力自述 `PKG/dsh-hooks-claude-code/README.zh.md:60,157`）。限制：随附所有 bundle 组合均未挂载钩子桥（全树 grep 无命中），且只运行 command 钩子（`http`/`mcp_tool`/`prompt`/`agent` handler 被跳过并告警，`PKG/dsh-hook-protocol/README.zh.md`）。片段全文见调研文件 §三 方案乙。
 > **现状（轮次 628）**：本预设已按此方案落地**自有**钩子（预设平面，非用户平面）：`agent.cordis.yml` 的 `- id: hooks-write-scope` + `plans/hooks/hooks.json` + `plans/hook-write-scope.py`，机制、模式、覆盖与缺口见 §八。上段「随附 bundle 未挂载」仍属实——挂载的是**本预设自己声明**的条目。
 
 **生效方式统一为「改配置 → 重启 DSH NEXT → 新会话按新值解析」**：三层都是加载期配置；会话内模式以 `sandbox/mode` 事件记录，重启后回放保留，故旧会话的既有模式不会因重启而自动收敛。
@@ -181,6 +181,8 @@
 宿主层为**辅助**，预设层三层（R17 + 本文件 §六 + `plans/write-scope-check.sh`）为**主**；两者叠加时仍以运行根 `~/.dsh-codepunk/projects/<project_id>/runs/<run_id>/` 为唯一首选落点（§6.1 序 1）。宿主层是「可能多一道拦网」，不得被当作「已经安全」的理由；未启用时（本机现状）与启用后，§6.2 黑名单与 §6.4 越界判据一律照常执行。
 
 ## 八、拦截层（hooks）机械护栏（本预设已声明，轮次 628 接入）
+
+> **依赖前提（F490）**：钩子桥 `@deepseek-ai/dsh-hooks-claude-code` **不随产品包体提供**（2.0.24-next 只带 `dsh-hook-protocol` 与 `dsh-webhook`），须由部署方安装：`npm i @deepseek-ai/dsh-hooks-claude-code@0.2.2-rc.5`（npm `next` 标签）或面板安装后重启应用。未安装时该层**不生效**——`plans/preset-compat.py` 第 1 项会打印 `ℹ 可选外部插件未安装`（不判失败），第 11 项跳过其子路径解析；这是「可选层缺省关闭」而非缺陷。
 
 > **定位：第三层机械拦网（最内一层）。** 层级关系：**宿主层沙箱**（§七；粒度到会话 cwd + 系统临时区，本机未生效）→ **预设层三层**（R17 人设纪律 + 本文件 §六 判据 + `plans/write-scope-check.sh` **事后**扫描）→ **拦截层 hooks**（本节；**事前**拦截单次工具调用）。
 > 与 §六 的关系：§六 是**判据权威**（白名单优先序与 G1–G3 越界判据），本节是**同一批判据的执行器之一**——只拦「工具调用层」的写入，不新增判据、不放宽判据。

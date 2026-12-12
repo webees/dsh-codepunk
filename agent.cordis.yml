@@ -431,7 +431,7 @@
 # `skills/dsh-codepunk-workflow/references/file-hygiene.md` §六/§八。
 # 路径解析照本文件 `skill-filesystem` 的 `!!js` + `baseUrl` 惯例（预设根即 `baseUrl`，
 # 故无论装于何处都能解析）；`pluginRoot` 供钩子命令里的 `${CLAUDE_PLUGIN_ROOT}` 替换。
-# 注：`configPath` 指向的 hooks.json 属**预设仓库**内文件，改后须重启 DSH Desktop 生效。
+# 注：`configPath` 指向的 hooks.json 属**预设仓库**内文件，改后须重启宿主应用生效。
 - id: hooks-write-scope
   name: '@deepseek-ai/dsh-hooks-claude-code'
   config:

@@ -40,7 +40,7 @@ bash plans/verify-battery.sh      # 完整验证电池：首次进仓先确认�
 
 - 门禁默认以**当前工作目录的上一级**推断预设根，也可显式指定：`bash plans/verify-battery.sh [预设根]`。
 - DSH 相关的可选判据由环境变量开启（`DSH_APP_ROOT` / `DSH_ASAR` / `DSH_PROFILE_PATCH`），未设时对应项按「无法核验」处理，不计为通过。
-- 若你需要在 DSH 中**实际挂载**本预设（而不只是改文档），按 `README.md` 的快速开始执行三步：落位源文件 → `node plans/preset-declare.mjs apply` 注入 profile patch → `node plans/preset-declare.mjs check` 复核内联副本未漂移。预设声明在进程启动时读取，改动后须重启 DSH Desktop 生效。
+- 若你需要在 DSH 中**实际挂载**本预设（而不只是改文档），按 `README.md` 的快速开始执行三步：落位源文件 → `node plans/preset-declare.mjs apply` 注入 profile patch → `node plans/preset-declare.mjs check` 复核内联副本未漂移。预设声明在进程启动时读取，改动后须重启宿主应用生效。
 
 ### 1.3 可选工具（不影响门禁结论）
 

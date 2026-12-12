@@ -28,6 +28,9 @@
 
 
 ### 修复
+- **自检的根参数相对化即假红（F492，low）**：`plans/checker-self-test.sh` 把根参数原样传给 M206 系列（`DSH_CODEPUNK_REPO="$SRC"`），而相对根（如 `bash plans/checker-self-test.sh .`）会在沙箱 cwd 内被解析成**沙箱自身** ⇒ 「削弱后不再捕获」的反向断言得 rc=1、整轮自检报「疑似空转」（实测：同一树以 `.` 调用 229 项时 M206-b 失败，无参调用 230/230 全过）。现根一律 `cd` 后取 `pwd -P` 绝对化（与 hub 侧脚本口径一致）。
+- **重启指令指向已不存在的产品名（F491，low）**：`agent.cordis.yml:434` 及其生成的 `cordis.patch.yml:933`、`README.md:336`、`CONTRIBUTING.md:43` 都写「改动后须**重启 DSH Desktop** 生效」，而当前宿主是 **DSH NEXT（2.0.24-next）**，`DSH Desktop.app` 已不存在 ⇒ 按文档操作会去启一个不存在的应用。现统一改为产品中立的「重启宿主应用」（生成物由 `preset-declare.mjs emit --target bundle` 重新产出一致）。历史条目中的旧名保留为事实记录，不改写。
+- **钩子桥被当作产品内置包（F490，低）**：`@deepseek-ai/dsh-hooks-claude-code` 不随 2.0.24-next 包体提供（产品仅带 `dsh-hook-protocol`/`dsh-webhook`），旧判据把它与内置包同等对待 ⇒ 干净机器上 `preset-compat` rc=1「缺包」，而作者机因 profile 残留该包恰好通过（假绿）。修法：`plans/host-baseline.json` 增 `optionalPlugins`，第 1 项对可选缺失只报 `ℹ`（含安装命令），第 11 项跳过其子路径解析；`docs/deployment.md` 与 `references/file-hygiene.md` §八 写明安装前提。
 - **空根判据依赖 shell 版本（F488，低）**：四门禁把 `cd "$ROOT"` 排在根校验之前，而 `cd ""` 在 bash 3.2（macOS）返回 0、bash 5（CI）返回 1 ⇒ `EG_ROOT` 缺失时同一缺陷在两侧报**不同原因**（CI 报「预设根不存在: 」、macOS 报「根路径不是本预设仓库」），CI 存活自检因此单点判红。修法：`codepunk_need_root` 前移，且其提示同时含「根路径不是本预设仓库」与「预设根不存在」两个可检索短语（第 17 类退出码探针仍命中）。
 - **`make bundle` 在仓库内建临时目录（F489，低）**：比对用生成物写在 `$(ROOT)/tmp/`，被 `write-scope-check` 的 G1 判为「仓库残留」⇒ CI 门禁回归变红；改用 `mktemp -d` + `trap` 清理，仓库零残留。
 - **`plans/preset-compat.py` 的安装真实性判据只看 `package.json` 的 `dsh` 键**：本仓新增的 bundle 清单同样含 `dsh.bundle.patch` ⇒ 以预设目录冒充安装根时旧判据放行、随后以 rc=1 报「不兼容」（把「无法核验」误报成「不兼容」）。现要求**同时**满足「dsh 键」与「根下存在 `node_modules/@deepseek-ai/dsh`」，并加存活变异 M128-b。

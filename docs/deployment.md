@@ -62,6 +62,7 @@ python3 plans/preset-compat.py
 - **`--target bundle`**：资源前缀改写为 `node_modules/<包名>/…`（包名取预设根 `package.json` 的 `name`，缺该文件或 `name` 即 rc=2），默认目标文件改为预设根 `cordis.patch.yml`。该文件是**生成物**：由 `make bundle-write` 重写、由 `make bundle` 逐字节对等校验（不等即 rc=1），评审时只看声明源与生成器。
 - **依赖发现顺序**（不硬编码平台路径）：`$DSH_CODEPUNK_TOOLS` → `~/.dsh-codepunk/tools` → `$DSH_APP_ROOT` → `$DSH_ASAR` 同级 → 当前目录；找不到 js-yaml 时 `check` 退化为行内容比对（仍能捕获增删改，但报不出精确路径）。同一候选链也被 `plans/preset-audit.sh` 的 A1 与 `plans/dsh-codepunk-link.sh` 的 INDEX 核验使用；解析 `agent.cordis.yml` 时须容忍 `!!js` 自定义标签（本仓含 9 处），否则会被误报为「YAML 解析失败」。
 - **重复声明**：同一 `id` 在 patch 内出现多处时，`check` / `apply` 一律以退出码 2 拒绝并提示人工保留一处。
+- **可选外部依赖（hooks 桥）**：拦截层需要 `@deepseek-ai/dsh-hooks-claude-code`（产品 2.0.24-next 包体**不含**该桥，只带 `dsh-hook-protocol`/`dsh-webhook`）。安装：`npm i @deepseek-ai/dsh-hooks-claude-code@0.2.2-rc.5`（npm `next` 标签）或面板安装后重启应用；未安装时该层不生效，`plans/preset-compat.py` 报 `ℹ 可选外部插件未安装` 而不判失败（清单见 `plans/host-baseline.json` 的 `optionalPlugins`）。
 - **必要路径适配**：内联后 `baseUrl` 指向 profile 目录，`customSkillDirs`、hooks 的 `configPath` 与 `pluginRoot` 都须改写为回到预设目录的相对路径；生成时自动加、比对时自动归一——**这是设计行为，不是漂移**。
 
 ## 4. `preset.yml` 的语义

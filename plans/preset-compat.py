@@ -405,10 +405,21 @@ def main() -> int:
     fails: list[str] = []
 
     # 1) 包存在性
+    #    F490：`dsh-hooks-claude-code` 是**可选外部桥**（产品 2.0.24-next 包体只带
+    #      `dsh-hook-protocol`/`dsh-webhook`，桥需部署方自行安装，npm 上 `next` 标签即
+    #      0.2.2-rc.5）。旧判据把它与产品内置包同等对待 ⇒ 干净机器上 rc=1「缺包」，
+    #      而本机因 profile 残留该包恰好通过（假绿）。改为按 `plans/host-baseline.json`
+    #      的 `optionalPlugins` 分类：缺失只报 ℹ（该层不生效），内置包缺失仍判失败。
+    baseline = read_json_object(root / "plans" / "host-baseline.json") or {}
+    optional = set(baseline.get("optionalPlugins") or [])
     missing = sorted(p for p in pkgs if find_package(app, p) is None)
-    if missing:
-        fails.append("缺包：" + ", ".join(missing))
-    print(f"  {'✅' if not missing else '✗'} 插件包存在（{len(pkgs) - len(missing)}/{len(pkgs)}）")
+    missing_opt = [p for p in missing if p in optional]
+    missing_req = [p for p in missing if p not in optional]
+    if missing_req:
+        fails.append("缺包：" + ", ".join(missing_req))
+    print(f"  {'✅' if not missing_req else '✗'} 插件包存在（{len(pkgs) - len(missing)}/{len(pkgs)}）")
+    for p in missing_opt:
+        print(f"    ℹ 可选外部插件未安装：{p}（该层不生效；npm i @deepseek-ai/{p}@0.2.2-rc.5 后重启应用）")
 
     # 2) 配置键被接受（schema 声明 或 源码消费）
     unknown: list[str] = []
@@ -632,11 +643,15 @@ def main() -> int:
     named = [e for e in all_entries if e.get("name")]
     name_bad: list[str] = []
     ok_names = 0
+    skipped_opt = 0
     try:
         for e in named:
             nm = e["name"]
             if not nm.startswith(SCOPE + "/"):
                 ok_names += 1
+                continue
+            if nm.split("/")[1] in optional and find_package(app, nm.split("/")[1]) is None:
+                skipped_opt += 1   # F490：可选外部桥未安装 ⇒ 该层不生效，不算不可解析
                 continue
             good, why = name_resolvable(app, nm)
             if good:
@@ -647,7 +662,8 @@ def main() -> int:
         name_bad.append(f"无法核验（{type(exc).__name__}: {exc}）")
     if name_bad:
         fails.append("插件名不可解析：" + ", ".join(name_bad))
-    print(f"  {'✅' if not name_bad else '✗'} 插件名与子路径导出可解析（{ok_names}/{len(named)}）")
+    _opt_note = f"；跳过可选未安装 {skipped_opt} 处（该层不生效）" if skipped_opt else ""
+    print(f"  {'✅' if not name_bad else '✗'} 插件名与子路径导出可解析（{ok_names}/{len(named)}{_opt_note}）")
 
     # 12) bundle 形制与生成物对等（bundle 描述符 ↔ `preset-declare.mjs emit` 的可复现产物）。
     #     无 `package.json` 属过渡期旧形态：不判失败，但必须显式 `ℹ`（无法核验 ≠ 通过）。

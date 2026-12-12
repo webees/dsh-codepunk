@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
 # ======
 # checker-self-test.sh —— 检查器**存活自检**（变异测试）
-# ------
-# 动机（实证）：F097/F099/F101/F102 一整类缺陷是「检查项因工具不可用/正则不兼容/空值判定
-# 而恒判 PASS」——静态审计自身无法发现这种「守护空转」。本脚本用**注入已知缺陷**的方式验证
-# 检查项真的会失败：在临时副本内逐个变异，断言**对应检查项**（按名称核对，非仅看退出码）
-# MUST 判失败——只看退出码会因「其它项恰好也在失败」而误判为「已捕获」（实测踩到过）。
-#
-# 变异表覆盖：内容型守护（B1b/A7/E3/D1/F2）、格式型（电池格式项）、环境依赖型（D3/E3 缺
-# python3、score/battery 非 git 工作区）、退出码契约型（evidence/acceptance 用法码、init 只读
-# 失败）与工具型（link index 坏注册表）。
+# 动机：F097/F099/F101/F102 一类缺陷是「检查项恒判 PASS（守护空转）」，静态审计看不出来。
+# 做法：临时副本内逐个注入已知缺陷，按**检查项名称**断言其 MUST 失败（只看退出码会被
+# 「其它项恰好也在失败」误导）。覆盖内容型/格式型/环境依赖型/退出码契约型/工具型五族。
 #
 # 用法: checker-self-test.sh [预设根] [--coverage-echo（仅打印结论行，测试钩子）| --lock-echo（取得并发锁后立即退出，测试钩子）]
 # 退出码: 0=通过（结论行据实报「捕获 N/M 项 + 跳过 K 项（跳过 ≠ 通过）」）；1=存在未被捕获的变异（守护失效或空转）；2=环境或自检问题（含并发自检互斥，见下方锁块）；3=夹具锚点缺失（仅出现在**夹具子进程**的返回值上：M47/M212 的派生锚未命中时以 rc=3 表示「夹具无法落地」，由 MUTFAIL 门转为 1 —— 见 D120）
@@ -52,7 +46,10 @@ case "${1:-}" in
   #   真正的退出点放在并发互斥块之后（见下）。
   --lock-echo) LOCK_ECHO=1; shift ;;
 esac
+# 根一律绝对化：M206 系列把 `DSH_CODEPUNK_REPO="$SRC"` 传给被检脚本，相对根（如 `.`）
+# 会在沙箱 cwd 内被解析成沙箱自身 ⇒ 「削弱后不再捕获」的反向断言失败（假红，F492）。
 SRC="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+SRC=$(cd "$SRC" && pwd -P)
 [ -d "$SRC/plans" ] || { echo "✗ 预设根无效: $SRC" >&2; exit 2; }
 # F406 环境前提预检（见上方注释）：放在帮助/钩子之后、真正执行变异之前。
 if ! has_deps; then
@@ -2099,13 +2096,10 @@ check_no_match "M156-b 标注被抹掉 → 不得再报「跳过 ≠ 通过」�
 fi
 
 # ------
-# M157 / M158：**无 ruby 主机**上的 YAML 解析路径（F351 / F352 / F353）
-#   本仓默认走 ruby（Psych）；node 回退分支只在**没有 ruby 的主机**上生效，而自检环境
-#   通常有 ruby ⇒ 该分支长期**不可达**（这正是它带缺陷存在多轮的原因）。故此处用「工具农场」
-#   （/usr/bin 与 /bin 全量符号链接，**减去 ruby**，再补 git/node/python3 的真实路径）模拟
-#   无 ruby 主机，并用**桩 js-yaml**（`DEFAULT_SCHEMA.extend`/`Type`/`load`，按环境变量
-#   返回不同结构）验证：①候选链解析 ②`!!js` 容忍 schema ③解析结果的类型判定（Date 属标量）。
-#   桩目录经 `DSH_CODEPUNK_TOOLS` 显式提供 ⇒ 不受真实 `~/.dsh-codepunk/tools` 内容影响。
+# M157/M158：无 ruby 主机上的 YAML 解析路径（F351/F352/F353）。默认走 ruby，node 回退分支
+# 在有 ruby 的机器上不可达 ⇒ 用「工具农场」（/usr/bin、/bin 符号链接减去 ruby）模拟，并用
+# 桩 js-yaml（按环境变量返回不同结构）验证候选链、`!!js` 容忍 schema、Date 属标量。
+# 桩目录经 `DSH_CODEPUNK_TOOLS` 提供，不受真实 `~/.dsh-codepunk/tools` 影响。
 # ------
 echo "[M157 无 ruby 主机的 A1 解析路径（F351）]"
 farm_noruby="$work/farm-noruby"
@@ -2410,10 +2404,8 @@ fi
 
 # ── M168：钩子配置（产品启动时经 `configPath` 读取）须有门禁守护（F368）──────────────
 # 守护点：`doc-consistency.sh` 第 7 类子项「钩子配置完整性」。
-#   实测（加守护前）：把 `plans/hooks/hooks.json` 截断为非法 JSON、或把命令路径改成不存在的文件，
-#   doc·audit·score·preset-compat·write-scope **五个门禁全绿**且零处提到 hooks ⇒ 拦截层静默消失
-#   而无任何红灯（产品侧只有一条 `logger.warn(… — no hooks registered)`）。
-#   断言顺序纪律：同一变异的断言 MUST 排在其 `fresh` 之前（否则跑在已变异副本上）。
+#   实测（加守护前）：截断 hooks.json 或改坏命令路径，五个门禁全绿且零处提到 hooks ⇒ 拦截层
+#   静默消失（产品侧只有一条 `logger.warn(… no hooks registered)`）。断言 MUST 排在 `fresh` 之前。
 if codepunk_have python3; then
   fresh
   check_rc "M168-a 基线：钩子配置完整（rc=0）" "bash plans/doc-consistency.sh" 0 "钩子配置完整"
@@ -2845,8 +2837,7 @@ rm -rf "$m192_dir/sub"
 fresh
 
 # ── M193：解析依赖缺失时门禁 MUST 显式失败（F405）──────────────────────────────
-#   机理：leak-guard 的禁词归一管道 `sed … | awk 'length($0)>=3' | sort -u` 在缺 awk 时得空串 ⇒
-#   25 条禁词被静默归零，门仍打印「✓ 泄露防护门：通过（禁词 0 条 + 通用模式 5 类）」rc=0。
+#   机理：禁词归一管道在缺 awk 时得空串 ⇒ 25 条禁词被静默归零，门仍打印「通过（禁词 0 条）」。
 #   断言：a) 完好版 + 无 awk 的 PATH ⇒ rc=2 含「缺少必需工具 awk」；
 #        b) 仅删预检、保留不变量 ⇒ rc=2 含「归一管道失效」（两层守护各自非空转）；
 #        c) 两层都删 ⇒ 复现假绿 rc=0 含「禁词 0 条」（证明守护确为唯一拦截者）。
@@ -2886,11 +2877,9 @@ fresh
 
 
 # ── M194：文档路径引用域与扩展名（F408）──────────────────────────────────────────
-#   机理：第 4 类（工具存在性）原扫描域只含 SKILL / references / README / CONTRIBUTING / docs，
-#   根级文档（`CHANGELOG.md` 等）不在域内；且扩展名集只有 `sh|py|mjs` ⇒ `.cjs` 形态的引用
-#   根本不被识别 ⇒ 仓内不可解析的假引用长期零守护（红证实测见运行根 `logs/r647/f408-red.txt`）。
-#   断言：a) 在**根级** md 注入不存在的 `.cjs` 形态 `plans/*` 引用 ⇒ rc=1 且点名文件:引用；
-#        b) 移除注入 ⇒ 同环境 rc=0（证明失败源于该引用，而非环境/其他类）；
+#   机理：第 4 类原扫描域漏根级文档，扩展名集只有 `sh|py|mjs` ⇒ `.cjs` 引用不被识别、
+#   假引用长期零守护（红证见运行根 `logs/r647/f408-red.txt`）。
+#   断言：a) 根级 md 注入不存在的 `.cjs` 引用 ⇒ rc=1 且点名；b) 移除后 rc=0；
 #        c) 通过消息须写明扫描域（「全部跟踪 .md」）——域扩落地，非仅改文案。
 fresh
 cp "$work/cur/CHANGELOG.md" "$work/m194_orig.md"   # F450：字节级还原基准（sed 删除会留下尾部双换行 ⇒ 误触第 29 类）
@@ -4232,6 +4221,24 @@ printf '# drift fixture\n' >> "$work/cur/cordis.patch.yml"
 # 注：make 失败退出码是 **2**（非 1）。
 check_rc "M231-c 生成物漂移 ⇒ make bundle 须失败并报「漂移」" "make bundle" 2 "漂移"
 fresh
+
+echo "[M233 可选外部插件缺省关闭，不得判为不兼容（F490）]"
+fresh
+m233_home="$work/m233-home"; mkdir -p "$m233_home"
+# 干净 HOME：无 profile 残留 ⇒ 可选桥缺失只报 ℹ（不判失败）
+check_rc "M233-a 干净 HOME ⇒ compat rc=0 且报「可选外部插件未安装」" \
+  "bash -c 'HOME=\"$m233_home\" DSH_APP_ROOT=\"${DSH_APP_ROOT:-}\" python3 plans/preset-compat.py .'" 0 "可选外部插件未安装"
+# 削弱：清空可选清单 ⇒ 同一夹具必须回到「缺包」失败（证明分支非空转）
+python3 - "$work/cur/plans/host-baseline.json" <<'PYEOF4'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p, encoding='utf-8'))
+d.pop('optionalPlugins', None)
+open(p, 'w', encoding='utf-8').write(json.dumps(d, ensure_ascii=False, indent=2) + '\n')
+print('OPTIONAL_CLEARED')
+PYEOF4
+check_rc "M233-b 清空可选清单 ⇒ 同一夹具须判「缺包」（断言非空转）" \
+  "bash -c 'HOME=\"$m233_home\" DSH_APP_ROOT=\"${DSH_APP_ROOT:-}\" python3 plans/preset-compat.py .'" 1 "缺包"
 
 echo "[M232 emit 全量输出（F486：管道写满即静默截断，rc 仍 0）]"
 # 判据：命令替换捕获字节数须等于重定向字节数（变异前实测 65714 vs 71143）。
